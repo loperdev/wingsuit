@@ -7,10 +7,13 @@ There is no Wingsuit server, no account and no telemetry. Wingsuit talks straigh
 | Your request, the recent conversation, and a short note of what's in front (app, window title, selected text, the Chrome page you're on, files selected in Finder) | Your model | Each request that needs a model |
 | The short profile of what Wingsuit knows about you | Your model | With each of those requests |
 | Text and button names of the app or page it's working in | Your model | While it does a job there |
+| The words in documents you ask it to read, sort or name | Your model | When you ask. Scans are turned into text on your Mac first. Files that hold keys or passwords are refused. |
 | A picture of the window or the screen | Your model | When a job needs to see. It isn't a continuous stream. Password managers are left out of the picture. |
 | Your voice | ElevenLabs | Only if you add an ElevenLabs key, and only while you're talking to Wingsuit |
 | What Wingsuit says | ElevenLabs | Same |
 | What you and Wingsuit said in a session | Your model | Afterwards, to update your profile. Turn off **Memory → Keep memory** to stop it. |
+
+**George**, the free voice, is downloaded from GitHub once, when you press the button. After that he runs on your Mac and nothing he says is sent anywhere.
 
 **Instant commands** such as "open Safari" or "put this window on the left" don't go to a model. If you use ElevenLabs, your voice still goes there to be recognised.
 

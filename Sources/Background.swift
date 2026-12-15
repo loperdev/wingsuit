@@ -73,6 +73,7 @@ final class AppControl {
     // The app the last listing came from, and its items by number.
     private(set) var app: NSRunningApplication?
     private var items: [Item] = []
+    var onPress: (CGRect) -> Void = { _ in }
 
     private static let clickable: Set<String> = [
         "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuButton", "AXPopUpButton",
@@ -287,8 +288,9 @@ final class AppControl {
             if AXUIElementSetAttributeValue(it.el, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success { return .done("Focused \(it.label).") }
             return .needsTakeover("\(it.label) can't be focused in the background")
         }
+        let spot = spot(it)
         for action in [kAXPressAction, kAXConfirmAction, "AXOpen", "AXPick"] where actions(it.el).contains(action) {
-            if AXUIElementPerformAction(it.el, action as CFString) == .success { return .done("Pressed \(it.label).") }
+            if AXUIElementPerformAction(it.el, action as CFString) == .success { if let spot { onPress(spot) }; return .done("Pressed \(it.label).") }
         }
         return .needsTakeover("\(it.label) isn't pressable in the background")
     }

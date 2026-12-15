@@ -1,0 +1,35 @@
+#!/bin/sh
+# Makes build/release/Wingsuit.dmg. With a "Developer ID Application" certificate and a saved notary
+# login it is signed and notarised, ready for anyone to open. Without them it makes a TEST dmg that
+# other Macs will refuse.
+#   One-off setup: xcrun notarytool store-credentials wingsuit
+set -e
+cd "$(dirname "$0")/.."
+OUT=build/release
+PROFILE="${WINGSUIT_NOTARY_PROFILE:-wingsuit}"
+DEVID=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+bin/test
+rm -rf "$OUT"
+mkdir -p "$OUT/dmg"
+WINGSUIT_OUT="$OUT/dmg" WINGSUIT_SIGN_ID="$DEVID" bin/build
+APP="$OUT/dmg/Wingsuit.app"
+[ -e "$APP/Contents/Resources/sidecar/runtime" ] && { echo "build/voice-runtime got into the app; move it away first."; exit 1; }
+ID="${DEVID:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')}"
+STAMP=--timestamp; [ -z "$DEVID" ] && STAMP=--timestamp=none
+codesign --force --options runtime $STAMP --sign "${ID:--}" "$APP/Contents/Frameworks/libpv_porcupine.dylib"
+codesign --force --options runtime $STAMP --entitlements Resources/George.entitlements --sign "${ID:--}" "$APP/Contents/Helpers/george"
+codesign --force --options runtime $STAMP --entitlements Resources/Wingsuit.entitlements --sign "${ID:--}" "$APP"
+codesign --verify --strict --deep "$APP"
+ln -s /Applications "$OUT/dmg/Applications"
+DMG="$OUT/Wingsuit.dmg"; [ -z "$DEVID" ] && DMG="$OUT/Wingsuit-TEST.dmg"
+hdiutil create -quiet -volname Wingsuit -srcfolder "$OUT/dmg" -format UDZO -ov "$DMG"
+if [ -z "$DEVID" ]; then
+  echo "Made $DMG. TEST ONLY: there's no Developer ID certificate on this Mac, so other Macs will refuse it."
+  exit 0
+fi
+codesign --force --timestamp --sign "$DEVID" "$DMG"
+xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$DMG"
+spctl -a -t open --context context:primary-signature -v "$DMG"
+(cd "$OUT" && shasum -a 256 Wingsuit.dmg > SHA256SUMS)
+echo "Ready to publish: $DMG"

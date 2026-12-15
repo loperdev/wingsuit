@@ -157,6 +157,7 @@ final class AppUI: ObservableObject {
     var onPause: () -> Void = {}
     var onPreviewVoice: (String) -> Void = { _ in }
     var onRestart: () -> Void = {}
+    var onDemo: (@escaping () -> Void) -> Void = { $0() }
     var onSettingChanged: (String) -> Void = { _ in }
     // The user said yes to a card prepared overnight.
     var onCard: (Knowledge.Card) -> Void = { _ in }
@@ -1114,7 +1115,8 @@ struct MemoryView: View {
 
 struct VoiceView: View {
     @EnvironmentObject var ui: AppUI
-    @State private var voiceId = UserDefaults.standard.string(forKey: "voiceId") ?? VOICES[0].id
+    @ObservedObject private var george = George.shared
+    @State private var voiceId = Voices.shown
     @State private var wake = UserDefaults.standard.bool(forKey: "wakeWordOn")
     @State private var conversing = UserDefaults.standard.object(forKey: "conversing") as? Bool ?? true
     @State private var onlyMe = UserDefaults.standard.object(forKey: "onlyMe") as? Bool ?? true
@@ -1147,6 +1149,7 @@ struct VoiceView: View {
                     .onChange(of: claudeOnly) { v in UserDefaults.standard.set(v, forKey: "claudeOnly"); ui.onSettingChanged("claudeOnly") }
             }
             Text("Wingsuit's voice").font(Look.label).foregroundStyle(Look.ink).padding(.top, 6)
+            Card { GeorgeRow() }.onChange(of: george.ready) { _, _ in voiceId = Voices.shown }
             Card(padding: 0) {
                 ForEach(Array(VOICES.enumerated()), id: \.offset) { i, v in
                     HStack(spacing: 12) {
@@ -1157,6 +1160,21 @@ struct VoiceView: View {
                         SmallButton(title: "Preview") { ui.onPreviewVoice(v.id) }
                     }.padding(.horizontal, 14).padding(.vertical, 7)
                     if i < VOICES.count - 1 { Hairline() }
+                }
+                if !VOICES.contains(where: { $0.id == voiceId }), let name = UserDefaults.standard.string(forKey: "voiceName") {
+                    Hairline()
+                    HStack(spacing: 12) {
+                        Image(systemName: "largecircle.fill.circle").foregroundStyle(Look.accent)
+                        Text("\(name) · included in your ElevenLabs plan").font(Look.body).foregroundStyle(Look.ink)
+                        Spacer()
+                        SmallButton(title: "Preview") { ui.onPreviewVoice(voiceId) }
+                    }.padding(.horizontal, 14).padding(.vertical, 7)
+                }
+                if Voices.macIsBasic, !george.ready {
+                    Hairline()
+                    Row(title: "Better Mac voice, free", detail: "This Mac only has Apple's basic voices. In Accessibility, open Read & Speak, then System Voice, then Manage Voices, and download one marked Premium or Enhanced. Wingsuit uses it by itself.") {
+                        SmallButton(title: "Open Accessibility") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension")!) }
+                    }.padding(.horizontal, 14)
                 }
             }
             Text("Engine").font(Look.label).foregroundStyle(Look.ink).padding(.top, 6)
@@ -1395,6 +1413,7 @@ struct GeneralView: View {
     @State private var debug = UserDefaults.standard.bool(forKey: "debug")
     @State private var showOrb = UserDefaults.standard.object(forKey: "showOrb") as? Bool ?? true
     @State private var dockIcon = AppWindow.dockIcon
+    @State private var flies = Flight.on
     @State private var ownPointer = Hand.preferred
     private var version: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0") }
 
@@ -1415,6 +1434,9 @@ struct GeneralView: View {
                 Row(title: "Show on screen", detail: "The floating character and caption bubble.") { Switch(on: $showOrb) }.padding(.horizontal, 14)
                     .onChange(of: showOrb) { v in UserDefaults.standard.set(v, forKey: "showOrb"); ui.onSettingChanged("showOrb") }
                 Hairline()
+                Row(title: "Fly to what he's pressing", detail: "When you can see the app he's working in.") { Switch(on: $flies) }.padding(.horizontal, 14)
+                    .onChange(of: flies) { v in UserDefaults.standard.set(v, forKey: "flies") }
+                Hairline()
                 Row(title: "Show in Dock", detail: "Off, Wingsuit lives in the menu bar only; the Dock icon returns while this window is open.") { Switch(on: $dockIcon) }.padding(.horizontal, 14)
                     .onChange(of: dockIcon) { v in UserDefaults.standard.set(v, forKey: "dockIcon"); AppWindow.shared.applyDockPolicy() }
                 Hairline()
@@ -1433,6 +1455,7 @@ struct GeneralView: View {
             }
             HStack(spacing: 8) {
                 SmallButton(title: "Welcome screen") { Welcome.shared.show() }
+                SmallButton(title: "Watch the demo") { ui.onDemo {} }
                 SmallButton(title: "Restart Wingsuit") { ui.onRestart() }
                 SmallButton(title: "Quit Wingsuit", danger: true) { NSApp.terminate(nil) }
             }

@@ -15,35 +15,48 @@ An open-source alternative to OpenAI Skydive that works with Claude, OpenAI, Ope
   <a href="https://www.fyltre.ai"><img src="https://img.shields.io/badge/by-Fyltre-2f6f6b" alt="By Fyltre"></a>
 </p>
 
-<p align="center"><a href="#try-it">Try it</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#wingsuit-freefall-and-openai-skydive-compared">Compare</a> · <a href="#use-any-ai-model">Models</a> · <a href="#safety">Safety</a> · <a href="PRIVACY.md">Privacy</a></p>
+<p align="center"><a href="https://github.com/loperdev/wingsuit/releases/latest/download/Wingsuit.dmg"><img src="https://img.shields.io/badge/Download-Wingsuit%20for%20Mac-2f6f6b?style=for-the-badge&logo=apple" alt="Download Wingsuit for Mac"></a></p>
 
-<p align="center"><img src="assets/make-a-presentation-by-voice.gif" width="720" alt="One sentence, 'Make a Keynote pitch for a dog walking business', becomes a seven-slide Keynote presentation in ten seconds."></p>
+<p align="center"><a href="#try-it">Try it</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#wingsuit-and-openai-skydive-compared">Compare</a> · <a href="#use-any-ai-model">Models</a> · <a href="#safety">Safety</a> · <a href="PRIVACY.md">Privacy</a></p>
 
-<p align="center"><img src="assets/tidy-mac-files-by-voice.gif" width="720" alt="Asked to tidy a messy folder, Wingsuit asks first, then sorts 16 files into folders in 6.6 seconds."></p>
+<p align="center"><img src="assets/sort-invoices-by-voice.gif" width="760" alt="Asked to sort an invoices folder, Wingsuit reads twelve scanned invoices, asks first, then renames each by company and amount and moves the overdue ones into their own folder, in ten seconds."></p>
 
-<p align="center"><sub>Recorded on a real Mac at real speed. Requests were typed in for the recordings.</sub></p>
+<p align="center"><img src="assets/make-a-presentation-by-voice.gif" width="760" alt="One sentence, 'Make me a pitch for a dog walking business called Pawsome Walks, and present it', becomes a colourful seven-slide Keynote presentation, playing full screen in eight seconds."></p>
+
+<p align="center"><img src="assets/play-chess-by-voice.gif" width="760" alt="Asked to play the Queen's Gambit in Chess, Wilco flies onto the board and presses the squares to play d4 and then c4."></p>
+
+<p align="center"><sub>Real Mac, real speed. The requests were typed in for filming, the invoices are made up, and the captions, labels and timer were added afterwards.</sub></p>
 
 Say what you want done. Wilco, the one in the wingsuit, answers with its own name (it's pilot for "will do"), works in your real apps and your real browser, and asks before it sends, pays or deletes anything. There's no subscription and no waiting list, and **it works in the UK and Europe.**
 
 ## Try it
 
-You need a Mac with Apple silicon, macOS 26 or later, and Apple's Command Line Tools (`xcode-select --install`). You don't need the full Xcode.
+You need a Mac with Apple silicon and macOS 26 or later.
+
+**[Download Wingsuit](https://github.com/loperdev/wingsuit/releases/latest/download/Wingsuit.dmg)**, open it, and drag Wingsuit into Applications. It's signed and checked by Apple, so it opens normally.
+
+<details>
+<summary><b>Or build it yourself</b></summary>
+
+You need Apple's Command Line Tools (`xcode-select --install`), not the full Xcode.
 
 ```bash
 git clone https://github.com/loperdev/wingsuit && cd wingsuit
-brew install uv        # optional: for the natural voice engine
+brew install uv        # optional: for the ElevenLabs voice engine
 bin/build
 open build/Wingsuit.app
 ```
 
-Wilco walks you through picking a model, a colour and the permissions. You can skip any of it, or all of it.
+</details>
+
+Wilco walks you through picking a model, a colour and the permissions. You can skip any of it, or all of it. **No key yet?** Choose *Watch a demo* on the last screen: Wilco sorts a practice folder in front of you, with nothing sent anywhere.
 
 Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 
 - "Open Safari" *(no key needed)*
 - "Put this window on the left" *(no key needed)*
 - "In Calculator, work out 128 times 37"
-- "Make a Keynote pitch for a dog walking business"
+- "Make me a pitch for a dog walking business"
 
 **Esc twice stops everything.**
 
@@ -55,45 +68,48 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 | **Windows** | "Put this window on the left" · "Make it bigger" · "Centre this window" | No |
 | **Tabs and media** | "Next tab" · "Scroll down" · "Open a new Google Sheet" · "Pause the music" | No |
 | **Typing** | "Type hello" · "Copy that" · "Paste it" · "Select all" | No |
-| **Presentations** | "Make a Keynote pitch for a dog walking business" | Yes |
-| **Files** | "Tidy up the folder called Messy on my desktop" | Yes |
-| **Jobs inside an app** | "In Calculator, work out 915 minus 78, then divide by 9" | Yes |
+| **Documents** | "Sort my Invoices folder: name each one by company and amount, and pull out the overdue ones" | Yes |
+| **Files** | "Tidy up the folder called Messy on my desktop" · "Undo that" | Yes |
+| **Presentations** | "Make me a pitch for a dog walking business, and present it" | Yes |
+| **Jobs inside an app** | "In Calculator, work out 915 minus 78, then divide by 9" · "In Chess, play the Queen's Gambit" | Yes |
 | **On the web** | "Find flights to Lisbon next Friday and tell me the cheapest" | Yes |
 | **Writing** | "Draft an email to Sam saying I'm running late" (you press send) | Yes |
 | **Questions** | "What's 15 percent of 80?" · "Summarise this page" | Yes |
 | **Your own routines** | "Every weekday at 8, tell me what's on today" · "Watch how I do this" | Yes |
 
-<p align="center"><img src="assets/instant-mac-voice-commands.gif" width="720" alt="A Mac window moves left, right, full size, smaller and away on command, instantly and with no AI model."></p>
+<p align="center"><img src="assets/instant-mac-voice-commands.gif" width="760" alt="A Mac window moves left, right, full size, smaller and away on command, instantly and with no AI model."></p>
 
 ### How it works
 
 - **Quick things happen at once.** Everyday commands are recognised on the spot, with no AI model and no cost. Each move above took about a tenth of a second.
 - **Longer jobs get a "Wilco".** Wingsuit reads the app's real buttons and fields through macOS Accessibility, plans several presses at a time, and checks what's on screen before it says it's done.
+- **You can follow along.** When the app is in front, Wilco flies to whatever he's pressing.
 - **It works in the background where the app allows it,** so your pointer and front window stay yours.
+- **It reads paper too.** Scans and photos of documents are turned into text on your Mac, and only the words go to your model.
 - **It keeps quiet.** If you can see it happened, it doesn't tell you about it. Questions get a spoken answer. You can change this in Settings.
 - **It works on web pages** through a small Chrome helper that only talks to Wingsuit on your Mac.
 - **It remembers, if you let it:** your preferences, your routines, and tasks you've shown it how to do.
 
-## Wingsuit, Freefall and OpenAI Skydive compared
+## Wingsuit and OpenAI Skydive compared
 
-| | **Wingsuit** | [Freefall](https://github.com/walidboulanouar/freefall) | [OpenAI Skydive](https://openai.com/index/meet-skydive/) |
-|---|---|---|---|
-| Open source | ✅ MIT | ✅ MIT | ❌ |
-| What you pay | Your model usage | Your model usage | An eligible ChatGPT plan |
-| UK, EU and Switzerland | ✅ | ✅ | Business Premium only, [not Pro](https://help.openai.com/articles/20001745) |
-| AI models | Claude, OpenAI, OpenRouter, local | Claude, OpenAI, Gemini, OpenRouter, local | OpenAI's |
-| Everyday commands with no model | ✅ | ✅ | Not mentioned |
-| What it sends of your screen | App text, and a picture when it needs one | A stream of your screen, or of one app | A live video of your whole desktop |
-| Your voice can stay on the Mac | ✅ the default | Depends on the keys you add | ❌ |
-| Works while you use other apps | ✅ where the app allows | ✅ Background mode | Has its own cursor, but your mouse or typing can pause it |
-| Before it sends or deletes something | Waits for your yes | Asks you first | Asks for review and pauses a few seconds |
-| A companion on screen | ✅ Wilco, in ten colours, or none | ✅ | A bar at the top of the screen |
-| Try it with no key | Everyday commands only | ✅ Demo mode | ❌ |
-| Other AI tools can drive it (MCP) | ❌ not yet | ✅ | Not mentioned |
-| Ready-made download | ❌ not yet | ❌ not yet | ✅ in the ChatGPT app |
-| Needs | macOS 26, Apple silicon | macOS 14 | macOS 26 |
+| | **Wingsuit** | [OpenAI Skydive](https://openai.com/index/meet-skydive/) |
+|---|---|---|
+| Open source | ✅ MIT | ❌ |
+| What you pay | Your model usage | An eligible ChatGPT plan |
+| UK, EU and Switzerland | ✅ | Business Premium only, [not Pro](https://help.openai.com/articles/20001745) |
+| AI models | Claude, OpenAI, OpenRouter, local | OpenAI's |
+| Everyday commands with no model | ✅ | Not mentioned |
+| What it sends of your screen | App text, and a picture when it needs one | A live video of your whole desktop |
+| Your voice can stay on the Mac | ✅ the default | ❌ |
+| Works while you use other apps | ✅ where the app allows | Has its own cursor, but your mouse or typing can pause it |
+| Before it sends or deletes something | Waits for your yes (you can relax this for sending) | Asks for review and pauses a few seconds |
+| A companion on screen | ✅ Wilco, in ten colours, or none | A bar at the top of the screen |
+| Try it with no key | ✅ A demo, and everyday commands | ❌ |
+| Other AI tools can drive it (MCP) | ❌ not yet | Not mentioned |
+| Ready-made download | ✅ | ✅ in the ChatGPT app |
+| Needs | macOS 26, Apple silicon | macOS 26 |
 
-Taken from each project's own pages on 15 December 2026. All three are moving fast, so check before you rely on it. Spotted a mistake? Please open an issue.
+Skydive details are from OpenAI's own pages on 15 December 2026. Both are moving fast, so check before you rely on it. Spotted a mistake? Please open an issue.
 
 ## Use any AI model
 
@@ -121,11 +137,21 @@ Five jobs, run twice each on one Mac in December 2026. Middle time from request 
 
 Every run put the right result on screen. DeepSeek kept going afterwards in the test app until it ran out of steps. It's a small test, so treat it as a feel for the speed rather than a benchmark.
 
-**Voice:** with no extra key, Wingsuit uses your Mac's own speech recognition and voice. Add an [ElevenLabs](https://elevenlabs.io) key and `uv` for a more natural voice that you can interrupt.
+### A natural voice, free
+
+| Voice | Cost | Good to know |
+|---|---|---|
+| **George** | Free, no key | Natural and British, and works offline. Press **Get George** in setup or Settings (a 141 MB download). He takes about a second to start a short sentence. |
+| **Your Mac's voice** | Free | Already there. Wingsuit uses the best one you have. |
+| **ElevenLabs** | Your key | The quickest to answer, and with `uv` installed you can interrupt it. Their free plan is for personal use, and Wingsuit picks a voice it covers. |
+
+George is the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) model, run on your Mac by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Listening uses Apple's speech recognition on your Mac unless you add an ElevenLabs key.
 
 ## Safety
 
-- **Always asks** before sending, paying, deleting or filling in a saved secret, with a pop-up you can click or answer out loud. A yes covers only the question it answered.
+- **Always asks** before paying, deleting or filling in a saved secret. No setting turns that off.
+- **Asks before sending** too, unless you choose the Trusting setting or save a rule such as "always send messages in Slack".
+- **A yes covers only the question it answered.** Click the pop-up or say it out loud.
 - **Asks once per app** before working in it.
 - **Never types** passwords, card numbers or one-time codes itself.
 - **Leaves password managers out** of any picture it takes.
@@ -145,7 +171,7 @@ Wilco comes in ten colours. If you'd rather have no character at all, choose tha
 
 ## Questions
 
-**Is there an open-source alternative to OpenAI Skydive?** Yes, Wingsuit is one, and so is [Freefall](https://github.com/walidboulanouar/freefall). Freefall streams your screen to a planning model, has a demo mode and lets other AI tools drive it. Wingsuit works through each app's real buttons, sends less of your screen, and stays quiet when you can see the result. The [table](#wingsuit-freefall-and-openai-skydive-compared) has the rest.
+**Is there an open-source alternative to OpenAI Skydive?** Yes, Wingsuit is one. It works through each app's real buttons, sends less of your screen, stays quiet when you can see the result, and runs on the AI model you choose. The [table](#wingsuit-and-openai-skydive-compared) has the rest.
 
 **Can I use it in the UK or Europe?** Yes. You bring your own key, so it works wherever your model provider does.
 
@@ -161,8 +187,7 @@ Wilco comes in ten colours. If you'd rather have no character at all, choose tha
 
 ## Still to come
 
-- A signed download, so you don't have to build it
-- Demo and dry-run modes
+- A practice mode that shows what it would do without doing it
 - Control from other AI tools (MCP)
 - Faster checking at the end of a job
 - The iPhone app

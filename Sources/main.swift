@@ -8,6 +8,9 @@ import SwiftUI
 
 // Debug entry points: `Wingsuit --parse "text"` prints the parsed command; `Wingsuit --run "text"` also performs it.
 let args = CommandLine.arguments
+#if CHECKS
+runChecks()
+#endif
 if args.count == 3, args[1] == "--parse" || args[1] == "--run" {
     let cmd = parse(args[2])
     print(cmd, Brain.directJob(args[2]).map { "· job in \($0)" } ?? (reflex(cmd) ? "· instant" : "· Claude"))
@@ -25,6 +28,30 @@ if args.count == 3, args[1] == "--parse" || args[1] == "--run" {
 if args.count == 4, args[1] == "--covers" {
     print(Sidecar.covers(args[2], args[3]) ? "covered" : "asks again")
     exit(0)
+}
+
+// `Wingsuit --george "text" out.wav` has George read something into a file.
+if args.count == 4, args[1] == "--george" {
+    Task { @MainActor in
+        let t0 = Date()
+        let d = await George.shared.wav(args[2])
+        try? d?.write(to: URL(fileURLWithPath: args[3]))
+        print(d.map { "\($0.count) bytes" } ?? "nothing", String(format: "(%.2fs)", Date().timeIntervalSince(t0)))
+        exit(d == nil ? 1 : 0)
+    }
+    RunLoop.main.run()
+}
+
+// `Wingsuit --read path` prints what reading a file or folder finds.
+if args.count == 3, args[1] == "--read" {
+    Task { print(await Files.read(args[2]).0); exit(0) }
+    RunLoop.main.run()
+}
+
+// `Wingsuit --voice` tries the chosen ElevenLabs voice and says what would be used.
+if args.count >= 2, args[1] == "--voice" {
+    Task { @MainActor in print(await Voices.settle().said, "· Mac voice:", Voices.mac()?.name ?? "none"); exit(0) }
+    RunLoop.main.run()
 }
 
 // `Wingsuit --redact "text"` shows what the context snapshot would send.
@@ -918,21 +945,6 @@ final class Listener {
 
 // MARK: - Voice out
 
-let VOICES: [(name: String, id: String)] = [
-    ("James · English butler", "xru6qZB94sJdkyqP12qN"),
-    ("Julian · deep, rich, mature", "7p1Ofvcwsv7UBPoFNcpI"),
-    ("Hayes · calm British assistant", "sIivXWc5MTlPIP3kJXhg"),
-    ("Joe · calm, authoritative", "qxePw1S1QmBgjlU3GIy5"),
-    ("Artaius · calm, neutral British", "b7MDAvO8w5EIC2H7xdXI"),
-    ("Daniel · broadcaster", "onwK4e9ZLuTAKqWW03F9"),
-    ("Alice · British, clear (female)", "Xb7hH8MSUJpSbSDYk0k2"),
-    ("Mac voice (offline)", "system"),
-]
-
-// Multilingual v2 sounds far more human than Flash for ~0.6 s per sentence (sentences overlap
-// with playback, so it barely shows); v3 is richer still but ~2.6 s, too slow to converse.
-let TTS_MODEL = "eleven_multilingual_v2"
-
 // Speaks a reply sentence by sentence: each sentence's audio is fetched (ElevenLabs Flash, ~0.3 s)
 // as soon as it arrives, while earlier ones play. Falls back to the Mac voice per sentence.
 // stop() cuts it off at once for barge-in.
@@ -963,8 +975,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     var voiceId = UserDefaults.standard.string(forKey: "voiceId") ?? VOICES[0].id {
         didSet { UserDefaults.standard.set(voiceId, forKey: "voiceId") }
     }
-    private lazy var systemVoice = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-GB" }.max { $0.quality.rawValue < $1.quality.rawValue }
-        ?? AVSpeechSynthesisVoice(language: "en-GB")
+    // Looked up each time, so a voice downloaded in System Settings is used straight away.
+    private var systemVoice: AVSpeechSynthesisVoice? { Voices.mac() }
+    private var settled = false
+    // A refused voice is replaced once per run; this sentence still comes out in the Mac voice.
+    private func settleVoice() {
+        guard !settled else { return }
+        settled = true
+        Task { @MainActor in if await Voices.settle().changed { AppUI.shared.onSettingChanged("voice") } }
+    }
 
     override init() {
         super.init()
@@ -986,10 +1005,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     }
 
     func enqueue(_ text: String) {
-        let item = Item(text)
-        queue.append(item)
         spoken += " " + text
-        fetch(item)
+        let george = Voices.engine(voiceId, key: envValue("ELEVENLABS_API_KEY") != nil, george: George.installed) == .george
+        for part in george ? George.pieces(text) : [text] {
+            let item = Item(part)
+            queue.append(item)
+            fetch(item)
+        }
         playNext()
     }
 
@@ -1024,10 +1046,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     }
 
     private func fetch(_ item: Item) {
-        guard voiceId != "system", let key = envValue("ELEVENLABS_API_KEY") else {
-            item.failed = true
-            return
-        }
+        let saved = envValue("ELEVENLABS_API_KEY")
+        guard Voices.engine(voiceId, key: saved != nil, george: George.installed) == .eleven, let key = saved else { return local(item) }
         guard inFlight < maxInFlight else {
             waitingToFetch.append(item)
             return
@@ -1059,13 +1079,25 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
                     }
                 } else {
                     log("elevenlabs failed: \(status) \(error?.localizedDescription ?? "")")
-                    item.failed = true
+                    self.local(item)
+                    if (400..<500).contains(status), status != 401, status != 429 { self.settleVoice() }
                 }
                 self.startWaitingFetches()
                 self.playNext()
             }
         }
         item.task?.resume()
+    }
+
+    // A voice on this Mac: George if he's here and wanted, else the Mac's own.
+    private func local(_ item: Item) {
+        guard voiceId != "system", George.installed else { item.failed = true; return }
+        Task { @MainActor [weak self] in
+            item.data = await George.shared.wav(item.text)
+            item.failed = item.data == nil
+            guard let self, self.queue.contains(where: { $0 === item }) else { return }
+            self.playNext()
+        }
     }
 
     private func startWaitingFetches() {
@@ -1763,10 +1795,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.say("Stopped.")
         }
         ui.onRestart = { Permissions.shared.restart() }
+        ui.onDemo = { [weak self] after in self?.runDemo(after: after) }
         moveCharacterHook = { [weak self] place in self?.moveCharacter(place) ?? "" }
         brain.moveCharacter = { [weak self] place in self?.moveCharacter(place) ?? "" }
         characterLocation = NSPoint(x: orbPanel.frame.midX, y: orbPanel.frame.midY)
         // The character dresses for the job and looks at the app it is working in.
+        AppControl.shared.onPress = { [weak self] r in self?.fly(to: r) }
         brain.onMode = { [weak self] m in self?.orb.mode = m }
         brain.onGaze = { [weak self] point in
             guard let self else { return }
@@ -1783,7 +1817,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let keep = self.speaker.voiceId
             self.speaker.voiceId = id
             let name = VOICES.first { $0.id == id }?.name.components(separatedBy: " ·").first ?? "this"
-            self.speaker.say(id == "system" ? "This is the Mac's own voice." : "Hi, I'm \(name). This is how I'll sound.") { [weak self] in
+            self.speaker.say(id == "system" ? "This is the Mac's own voice." : id == "george" && !George.installed ? "Press Get George first, and then you'll hear me." : "Hi, I'm \(name). This is how I'll sound.") { [weak self] in
                 if self?.speaker.voiceId == id, UserDefaults.standard.string(forKey: "voiceId") != id { self?.speaker.voiceId = keep }
             }
         }
@@ -1906,7 +1940,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A first run meets the welcome screen before any system question about the microphone.
         if NO_MIC { log("microphone off for this run") } else if UserDefaults.standard.bool(forKey: "welcomed") { listener.start() } else { Welcome.shared.onDone = { [weak self] in self?.listener.start() } }
         if LLM.key != nil { Decide.shared.warmUp() }
-        if Sidecar.enabled { startSidecar() }
+        if Sidecar.enabled {
+            startSidecar()
+            Task { @MainActor in if await Voices.settle().changed { AppUI.shared.onSettingChanged("voice") } }
+        }
         CallNotes.shared.addNote = { [weak self] title, body in _ = await self?.brain.execute("add_note", ["title": title, "body": body]) }
         CallNotes.shared.onStatus = { [weak self] text in if !text.isEmpty { self?.say(text, sticky: true) } }
         // The day's trail: what's in front, noted when it changes.
@@ -1979,6 +2016,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let text = note.object as? String else { return }
                 // Debug harness: "⌃⌥Space" stands in for the hotkey.
                 if text == "⌃⌥Space" { self?.hotkeyPressed() }
+                else if text == "▷ demo" { self?.runDemo() }
+                else if text.hasPrefix("♪ ") { self?.speak(String(text.dropFirst(2))) {} }
                 else if text.hasPrefix("▶ ") { Sidecar.shared.inject(URL(fileURLWithPath: String(text.dropFirst(2)))) }
                 else if text == "☎︎ start" { Task { log("call notes: \(await CallNotes.shared.start())") } }
                 else if text == "☎︎ stop" { Task { log("call notes: \(await CallNotes.shared.stop())") } }
@@ -2408,10 +2447,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    var demoing = false
     private var popPanel: Panel?
     private var popAnswer: ((String) -> Void)?
 
-    private func showCard(_ question: String, answer: @escaping (String) -> Void) -> NSPanel {
+    func showCard(_ question: String, answer: @escaping (String) -> Void) -> NSPanel {
         let access = question.hasPrefix("Can I work in ")
         let app = access ? String(question.dropFirst(14)).replacingOccurrences(of: " from now on?", with: "") : ""
         let card = PopCard(title: access ? "Let Wingsuit work in \(app)?" : question,
@@ -2645,7 +2685,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             - The microphone also picks up other people and the television. Act on the part meant for you and say nothing about the rest: never remark on garbled or unrelated words.
             - When the user asks for something to be done (open, close, play, switch, minimise) and one call finishes it, set last: true on that call: they can see it happen, so nothing is said and your turn ends there. With several steps, set it only on the final one. Never set it when they asked a question, when you still need to read the result, or when they need to know something.
             """
-        let voice = speaker.voiceId == "system" ? VOICES[4].id : speaker.voiceId
+        let voice = ["system", "george"].contains(speaker.voiceId) ? VOICES[4].id : speaker.voiceId
         // No separate confirm tool here: every risky tool asks by itself, and a confirm first would
         // make the user say yes twice. The computer toolset goes across as a provider tool.
         let tools = TOOLS.filter { $0["name"] != nil && $0["name"] as? String != "confirm" }
@@ -2882,12 +2922,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if result.hasPrefix("No Chrome tab") || result.hasPrefix("I can't find") || result.hasPrefix("Chrome isn't open") { return self.think(text) }
             self.orb.state = .idle
             self.lastReply = result
-            self.say(DEBUG ? "⚡ \(result) · \(self.elapsed())" : result)
+            self.say(DEBUG && !NO_MIC ? "⚡ \(result) · \(self.elapsed())" : result)
             if result.hasPrefix("Allow ") { self.speak("You need to give me permission first.") { self.followUpWindow() } } else { self.followUpWindow() }
         }
     }
 
     func think(_ text: String) {
+        if Voices.engine(speaker.voiceId, key: envValue("ELEVENLABS_API_KEY") != nil, george: George.installed) == .george { George.shared.warm() }
         orb.state = .working
         say(Brain.directJob(text) == nil ? "On it…" : "Wilco", sticky: true)
         // Sentences are spoken as they stream in; the listener stays open for barge-in throughout.
@@ -2923,8 +2964,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if reply != "Stopped.", !reply.hasPrefix("Claude error"), !reply.hasPrefix("That took too many") { self.orb.celebrate(); self.markDone() }
             self.lastReply = reply
             self.orb.state = .idle
-            let shown = reply.replacingOccurrences(of: "\n---\n", with: "\n")
-            self.say(DEBUG ? "✦ \(shown) · \(self.elapsed())" : shown)
+            // A long answer keeps its detail for the window; the bubble says the short of it.
+            let brief = reply.components(separatedBy: "\n---").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? reply
+            let shown = reply.count > 260 ? brief : reply.replacingOccurrences(of: "\n---\n", with: "\n")
+            self.say(DEBUG && !NO_MIC ? "✦ \(shown) · \(self.elapsed())" : shown)
             if reply == "Stopped." { return }
             // Errors and other replies that didn't stream still need saying.
             if self.speaker.spoken.isEmpty { self.speaker.enqueue(reply.components(separatedBy: "\n---").first ?? reply) }
@@ -2939,7 +2982,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Memory.shared.record("said", text)
         AppUI.shared.said(text)
         orb.state = .idle
-        say(DEBUG ? "✦ \(text) · \(elapsed())" : text)
+        say(DEBUG && !NO_MIC ? "✦ \(text) · \(elapsed())" : text)
         speak(text) { [weak self] in self?.followUpWindow() }
     }
 
@@ -2961,7 +3004,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let o = orbPanel.frame
         let screen = orbPanel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
         let x = o.minX - w - 6 > screen.minX ? o.minX - w - 6 : o.maxX + 6
-        bubble.setFrame(NSRect(x: x, y: o.midY - h / 2, width: w, height: h), display: true)
+        let y = min(max(screen.minY + 6, o.midY - h / 2), max(screen.minY + 6, screen.maxY - h - 6))
+        bubble.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true)
         bubble.alphaValue = 1
         bubble.orderFrontRegardless()
         hideTimer?.invalidate()

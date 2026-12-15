@@ -43,6 +43,7 @@ final class Welcome: NSObject, NSWindowDelegate {
 }
 
 struct WelcomeView: View {
+    @EnvironmentObject var ui: AppUI
     @State var step: Int
     let finish: () -> Void
     private let last = 4
@@ -100,10 +101,18 @@ struct WelcomeView: View {
             Text("Try one of these").font(.system(size: 30, weight: .medium, design: .serif)).foregroundStyle(Look.ink)
             Text("Hold ⌃⌥Space, talk, and let go.").font(.system(size: 15)).foregroundStyle(Look.muted)
             VStack(spacing: 8) {
-                ForEach(["Open Safari", "Put this window on the left", "Work out 15 percent of 80 in Calculator", "Draft an email to Sam saying I'm running late"], id: \.self) { t in
+                ForEach(["Open Safari", "Put this window on the left", "Draft an email to Sam saying I'm running late"], id: \.self) { t in
                     Text("“\(t)”").font(.system(size: 15, design: .serif)).foregroundStyle(Look.ink).padding(.horizontal, 18).padding(.vertical, 10).frame(width: 400).background(Look.faint).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }.padding(.vertical, 6)
+            GeorgeRow().padding(12).frame(width: 440).background(RoundedRectangle(cornerRadius: 12).fill(Look.card))
+            SmallButton(title: "Or watch a demo first. No key needed") {
+                // The microphone question waits until the demo is over.
+                let then = Welcome.shared.onDone
+                Welcome.shared.onDone = {}
+                finish()
+                ui.onDemo(then)
+            }
             Text("Press Esc twice to stop everything.").font(Look.small).foregroundStyle(Look.muted)
         }
     }
@@ -208,16 +217,31 @@ struct ModelsView: View {
     @State private var eleven = ""
     @State private var saved = envValue("ELEVENLABS_API_KEY") != nil
     @State private var fresh = false
+    @State private var checking = false
+    @State private var said: String?
     @EnvironmentObject var ui: AppUI
+    private func saveVoice() {
+        guard !eleven.isEmpty else { return }
+        saved = Keys.set("ELEVENLABS_API_KEY", eleven)
+        eleven = ""; checking = true; said = nil; fresh = false
+        Task {
+            let r = await Voices.settle()
+            checking = false; said = r.said; fresh = r.ok
+            if r.ok { ui.onSettingChanged("voice") }
+        }
+    }
     var body: some View {
         Page(title: "Models", subtitle: "Who does the thinking, and whose voice you hear. Keys stay in your keychain.") {
             Card { ModelPicker() }
             Text("Voice").font(Look.label).foregroundStyle(Look.ink).padding(.top, 6)
             Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Without a key, Wingsuit uses this Mac's own speech recognition and voice. An ElevenLabs key gives it a more natural one.").font(Look.small).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
-                    HStack { SecureField(saved ? "A key is saved. Paste a new one to replace it." : "ElevenLabs key (optional)", text: $eleven).textFieldStyle(.roundedBorder); SmallButton(title: "Save") { if !eleven.isEmpty { saved = Keys.set("ELEVENLABS_API_KEY", eleven); eleven = ""; fresh = saved } } }
-                    if fresh { HStack { Text(Sidecar.uv == nil && Sidecar.bundled == nil ? "Saved. For the full voice engine, also run: brew install uv" : "Saved. The new voice starts with a restart.").font(Look.small).foregroundStyle(Look.ok); Spacer(); SmallButton(title: "Restart Wingsuit", prominent: true) { ui.onRestart() } } }
+                VStack(alignment: .leading, spacing: 12) {
+                    GeorgeRow()
+                    Hairline()
+                    Text("Wingsuit works without any of this, in this Mac's own voice. George sounds much better and is free. ElevenLabs is quicker and lets you interrupt, with your own key.").font(Look.small).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
+                    HStack { SecureField(saved ? "A key is saved. Paste a new one to replace it." : "ElevenLabs key (optional)", text: $eleven).textFieldStyle(.roundedBorder); SmallButton(title: checking ? "Checking…" : "Save and check") { saveVoice() }.disabled(checking) }
+                    if let said { Text(said).font(Look.small).foregroundStyle(fresh ? Look.ok : Look.bad).fixedSize(horizontal: false, vertical: true) }
+                    if fresh { HStack { Text(Sidecar.uv == nil && Sidecar.bundled == nil ? "To interrupt it mid-sentence too, run: brew install uv" : "Restart to talk with the full voice engine.").font(Look.small).foregroundStyle(Look.muted); Spacer(); SmallButton(title: "Restart Wingsuit", prominent: true) { ui.onRestart() } } }
                 }
             }
         }

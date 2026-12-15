@@ -1,0 +1,7 @@
+#!/bin/sh
+# Builds the app's own code with the checks in tests/ and runs them. Offline, and nothing on the Mac is pressed.
+set -e
+cd "$(dirname "$0")/.."
+mkdir -p build
+swiftc -suppress-warnings -D CHECKS -target arm64-apple-macos26.0 -swift-version 5 Sources/*.swift tests/*.swift -o build/wingsuit-checks -framework AppKit -framework Speech -framework AVFoundation -framework ApplicationServices -framework WebKit -framework Carbon -framework ScreenCaptureKit -framework Network -framework EventKit -framework FoundationModels
+exec build/wingsuit-checks

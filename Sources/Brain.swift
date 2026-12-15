@@ -216,9 +216,13 @@ let TOOLS: [[String: Any]] = [
     tool("recent_receipts", "List what Wingsuit has booked, ordered or paid for recently, newest first.", [:]),
     tool("resume_task", "Get the goal and steps of the last task that was stopped before it finished, to carry on from there.", [:]),
     tool("media", "Control the video or audio playing in the active Chrome tab.", ["action": ["type": "string", "enum": ["play", "pause", "mute", "unmute", "fullscreen"]]]),
-    tool("make_slides", "Build a new Keynote presentation from your words and leave it open. title and subtitle are the first slide; slides are the rest, in order. 'A three slide deck' means the title slide plus two. look: dark, light or plain.", [
-        "title": str, "subtitle": str, "look": ["type": "string", "enum": ["dark", "light", "plain"]],
-        "slides": ["type": "array", "items": ["type": "object", "properties": ["title": str, "bullets": ["type": "array", "items": str]], "required": ["title", "bullets"]]],
+    tool("make_slides", "Build a new Keynote presentation from your words and leave it open. title and subtitle are the first slide; slides are the rest, in order. 'A three slide deck' means the title slide plus two. Mix the kinds: bullets (title and two to four bullets), statement (one bold sentence as the title, no bullets), fact (a number or a few words as the title, such as '£18', with its caption as the only bullet). look: dark, light, bold (bright and colourful) or plain. present: true only if they asked to present or play it.", [
+        "title": str, "subtitle": str, "look": ["type": "string", "enum": ["dark", "light", "bold", "plain"]], "present": bool,
+        "slides": ["type": "array", "items": obj(["kind": ["type": "string", "enum": ["bullets", "statement", "fact"]], "title": str, "bullets": ["type": "array", "items": str]], optional: ["bullets"])],
+    ], optional: ["present"]),
+    tool("read_files", "Read what's inside a document, or every document in a folder at once: PDFs, scans and photos of paper, Word, text and CSV. Use it before naming, sorting, adding up or answering questions about files.", ["path": str]),
+    tool("organise_files", "Rename files, sort them into folders, or both, in one go. file is the current name inside folder; to is the new name or 'Subfolder/new name' (folders are made as needed, the file type is kept). Asks the user once by itself using summary, e.g. 'Rename 12 invoices by company and amount?', and undo_last puts it all back. Use this rather than a shell command. Call it straight away once you know the names: never describe the plan or call confirm first, because its own question tells the user the plan and waits for their yes.", [
+        "folder": str, "summary": str, "moves": ["type": "array", "items": obj(["file": str, "to": str])],
     ]),
     tool("mail_draft", "Write an email in Apple Mail: it opens on screen addressed and filled in for the user to check and send. Wingsuit never presses Send in Mail. to and cc are comma-separated addresses (look names up with Contacts via run_applescript if needed).", ["to": str, "cc": str, "subject": str, "body": str]),
     tool("message_send", "Send a text through Messages (iMessage or SMS) as the user. to is a contact's name, a phone number or an email; names are looked up in Contacts. Wingsuit asks the user before sending to someone the first time; a yes 'always' for that person is remembered.", ["to": str, "text": str]),
@@ -238,7 +242,7 @@ let TOOLS: [[String: Any]] = [
     tool("app_type", "Put `text` into text field `index` from the latest app_items list (replacing its contents), in the background; submit true presses Enter there after. Wingsuit asks the user first when Enter would send a message. Never used for passwords or card details (use fill_secret).", ["index": ["type": "integer"], "text": str, "submit": bool, "replace": bool], optional: ["replace"]),
     tool("app_menu", "Run a menu command in a Mac app without bringing it forward: path like 'File > Save', 'Edit > Select All', 'View > Show Sidebar'. path \"\" lists the app's menus and their items.", ["app": str, "path": str]),
     tool("confirm", "Ask the user a yes/no question out loud and wait for their spoken answer. Required before sending, deleting, buying, or overwriting anything.", ["question": str]),
-    tool("undo_last", "Undo the last note, reminder, or file change Wingsuit made.", [:]),
+    tool("undo_last", "Undo the last note, reminder, or set of file changes Wingsuit made.", [:]),
     tool("import_memory", "Bring in what another assistant (ChatGPT, Claude, Gemini…) knows about the user: text is what that assistant replied when asked to list everything it remembers about them. It's distilled into facts and added to memory. Use when the user pastes or dictates such a list.", ["text": str]),
     tool("teach", "Learn a task by watching the user do it once. action start (name: what the skill is called, e.g. 'file an expense') begins watching their clicks and typing; stop ends it and writes the skill up; cancel drops it; list names the taught skills; read returns a skill's steps to follow; forget deletes one. Use start when they say 'let me show you how to…' or 'watch how I…', then end your turn and let them do it; use stop when they say they're done.", ["action": ["type": "string", "enum": ["start", "stop", "cancel", "list", "read", "forget"]], "name": str]),
     tool("knowledge", "What Wingsuit learnt overnight from the user's own sources (Mail, Messages, Notes, Calendar, notifications), kept as Markdown files. action: read (one source's whole file: source is mail, messages, notes, calendar or notifications), search (query: words, across all files), update (read the sources again now; source optional), style (study how the user writes from their sent mail and texts, for drafting). The context already carries each file's top; use read for the detail behind it.", ["action": ["type": "string", "enum": ["read", "search", "update", "style"]], "source": str, "query": str]),
@@ -269,7 +273,7 @@ func systemPrompt() -> String {
     - Use the user's own region for currency, spelling and date formats (\(Locale.current.identifier)).
     - "This", "it", "here" and "that" refer to the context snapshot: selected text, the active Chrome tab, the Finder selection, or the front app.
     - Act straight away for opening, switching, reading, adding notes or reminders, and typing. Don't ask what they mean if the context makes it clear.
-    - Before anything that sends a message or email, deletes, buys, or overwrites, call confirm and only continue if they say yes. The exception is page_click: it asks the user by itself using your summary, so never call confirm before a page_click; one question, not two.
+    - Before anything that sends a message or email, deletes, buys, or overwrites, call confirm and only continue if they say yes. The exception is page_click: it asks the user by itself using your summary, so never call confirm before a page_click; one question, not two. organise_files asks by itself too: when asked to tidy, sort or rename files, go straight to it, with no plan and no confirm first.
     - You can run shell commands and AppleScript. Prefer the specific tools when one fits; otherwise write the command yourself. Risky commands are confirmed with the user automatically using your summary, so make the summary specific ("Move 3 PDFs from Downloads to Archive").
     - Chrome profiles: their names are in ~/Library/Application Support/Google/Chrome/Local State (JSON, profile.info_cache); open one with: open -na "Google Chrome" --args --profile-directory="Profile 1" URL.
     - Slack, WhatsApp, Teams and other chat apps: app_items the app first. If the conversation you need is already open (the message field says who it's to), app_type the message into it with submit true (Wingsuit asks the user before sending). Otherwise app_press the search or jump field, app_type the person or channel with submit true, app_items again to check the message field is now to the right person, then type the message. Every typing result says which field it typed into: if it's not the one you meant, fix it before going on, and never say you sent something you haven't confirmed.
@@ -279,7 +283,7 @@ func systemPrompt() -> String {
     - If the user says stop, or a task ends before it's finished, the steps are kept: when they ask to carry on, call resume_task and continue from where it left off.
     - Mac apps (Slack, Teams, Notes, Finder, System Settings, dialogs…): work in them in the background with app_items, app_press, app_type and app_menu. They don't bring the app forward or touch the user's mouse and keyboard, so the user keeps working; the user approves each app once. Don't open_app first unless the user asked to see it. app_menu runs any menu command ('File > Save', 'Edit > Select All'). If a result says a step needs the screen, Wingsuit has already asked the user about taking over; just carry on.
     - Screenshots show the screen Wilco is on (the context says which, and where the front window is); with two screens, move the character to the right one first when needed. Screenshots and clicks (the computer tools: screenshot, zoom, clicks, type, key, scroll) take over the user's mouse and keyboard and Wingsuit asks before that, so use them only to read what's visible (Slack's Activity list, an error, a message: take a screenshot straight away) or for what the app tools can't reach. Before clicking anything that sends, deletes, posts or submits, zoom on it to confirm it's the right control, then call confirm. After an action that should change the screen, take a screenshot to check it worked before telling the user. Coordinates are the screenshot's pixels, which are the screen's points.
-    - A new presentation goes to make_slides in one call: you write the words, it builds the deck in Keynote. Short titles, two to four bullets of under twelve words each. Numbers can't make charts for you: say so rather than trying.
+    - A new presentation goes to make_slides in one call: you write the words, it builds the deck in Keynote. Short titles, two to four bullets of under nine words each, and no more than half the slides as bullets: a statement early on, and a fact for every price or number worth remembering. Numbers can't make charts for you: say so rather than trying.
     - A job that takes several steps in an app's window (or typing in one) goes to screen_job in one call, with every detail; it looks, acts, checks and reports. Use app_items, app_press and the rest yourself only for a single quick step or to read something.
     - If the user answers a confirmation with something other than yes or no, treat their words as new information and continue from there.
     - After opening any search or list page, use page_read and page_click to act on it rather than stopping.
@@ -940,7 +944,7 @@ final class Brain {
 
     // Actions worth remembering (not reads: page_read, screenshots and recall itself would swamp it).
     private func remember(_ name: String, _ input: [String: Any], _ out: String) {
-        let reads: Set<String> = ["catch_up", "page_read", "chrome_tabs", "app_items", "recall", "recent_receipts", "resume_task", "folder_summary", "find_files", "page_wait", "page_scroll"]
+        let reads: Set<String> = ["catch_up", "page_read", "chrome_tabs", "app_items", "recall", "recent_receipts", "resume_task", "folder_summary", "find_files", "read_files", "page_wait", "page_scroll"]
         guard !reads.contains(name) else { return }
         let what = input.filter { $0.key != "script" }.map { "\($0.key): \(String(describing: $0.value).prefix(120))" }.sorted().joined(separator: ", ")
         Memory.shared.record("tool", "\(name) (\(what)) → \(out.prefix(160).replacingOccurrences(of: "\n", with: " "))")
@@ -1141,46 +1145,74 @@ final class Brain {
             let slides = input["slides"] as? [[String: Any]] ?? []
             guard !s("title").isEmpty, slides.count <= 30 else { return ("It needs a title, and at most 30 slides.", true) }
             onProgress("Wilco")
-            let theme = ["dark": "Dynamic Clouds Dark", "light": "Dynamic Clouds Light"][s("look").isEmpty ? "dark" : s("look")] ?? "Basic White"
+            let theme = ["dark": "Dynamic Waves Dark", "light": "Dynamic Clouds Light", "bold": "Dynamic Rainbow"][s("look").isEmpty ? "dark" : s("look")] ?? "Basic White"
+            // Empty boxes show as "Slide Subtitle" and the like, so they're taken out.
+            let tidy = """
+            try
+            delete (every text item of n whose object text is "")
+            end try
+            """
             // Theme names are translated on some Macs; without this one, Keynote's own default does.
-            let (id, failed) = Chrome.run("""
+            let (made, failed) = Chrome.run("""
             tell application "Keynote"
             activate
             try
-            set d to make new document with properties {document theme:theme "\(theme)"}
+            set d to make new document with properties {document theme:theme "\(theme)", width:1920, height:1080}
             on error
-            set d to make new document
+            set d to make new document with properties {width:1920, height:1080}
             end try
-            tell slide 1 of d
-            set object text of default title item to "\(esc(s("title")))"
+            set n to slide 1 of d
+            set object text of default title item of n to "\(esc(s("title")))"
             try
-            set object text of default body item to "\(esc(s("subtitle")))"
+            set object text of default body item of n to "\(esc(s("subtitle")))"
             end try
-            end tell
+            \(tidy)
             return id of d
             end tell
             """)
-            guard let id, failed == nil else { return (failed ?? "Keynote didn't make the document.", true) }
+            guard let made, failed == nil else { return (failed ?? "Keynote didn't make the document.", true) }
+            let id = esc(made.trimmingCharacters(in: .whitespacesAndNewlines))
             for (n, one) in slides.enumerated() {
                 if Task.isCancelled { return ("Stopped after \(n + 1) slides.", true) }
-                let head = one["title"] as? String ?? ""
+                let head = one["title"] as? String ?? "", lines = one["bullets"] as? [String] ?? []
+                let kind = one["kind"] as? String ?? "bullets"
                 onProgress("Slide \(n + 2): \(head)")
-                let body = (one["bullets"] as? [String] ?? []).map { "\"\(esc($0))\"" }.joined(separator: " & return & ")
+                let body = lines.map { "\"\(esc($0))\"" }.joined(separator: " & return & ")
+                // The layout is named because a new slide otherwise copies the one before it.
+                let plain = """
+                try
+                set n to make new slide at end of slides of d with properties {base layout:slide layout "Title & Bullets" of d}
+                on error
+                set n to make new slide at end of slides of d
+                end try
+                set object text of default title item of n to "\(esc(head))"
+                set object text of default body item of n to \(body.isEmpty ? "\"\"" : body)
+                """
+                // On a number slide the big box is the higher of the two.
+                let special = kind == "statement" ? """
+                set n to make new slide at end of slides of d with properties {base layout:slide layout "Statement" of d}
+                set object text of text item 1 of n to "\(esc(head))"
+                """ : """
+                set n to make new slide at end of slides of d with properties {base layout:slide layout "Big Fact" of d}
+                set a to text item 1 of n
+                set b to text item 2 of n
+                if (item 2 of (position of a as list)) < (item 2 of (position of b as list)) then set {a, b} to {b, a}
+                set object text of b to "\(esc(head))"
+                set object text of a to "\(esc(lines.first ?? ""))"
+                """
                 let (_, err) = Chrome.run("""
                 tell application "Keynote"
-                set d to document id "\(esc(id.trimmingCharacters(in: .whitespacesAndNewlines)))"
-                set n to make new slide at end of slides of d
-                tell n
-                set object text of default title item to "\(esc(head))"
-                set object text of default body item to \(body.isEmpty ? "\"\"" : body)
-                end tell
+                set d to document id "\(id)"
+                \(kind == "statement" || kind == "fact" ? "try\n\(special)\non error\n\(plain)\nend try" : plain)
+                \(tidy)
                 set current slide of d to n
                 end tell
                 """)
                 if let err { return ("Slide \(n + 2) didn't go in: \(err)", true) }
-                try? await Task.sleep(nanoseconds: 350_000_000)
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            _ = Chrome.run("tell application \"Keynote\" to tell document id \"\(esc(id.trimmingCharacters(in: .whitespacesAndNewlines)))\" to set current slide to slide 1")
+            _ = Chrome.run("tell application \"Keynote\" to tell document id \"\(id)\" to set current slide to slide 1")
+            if input["present"] as? Bool == true { _ = Chrome.run("tell application \"Keynote\" to start document id \"\(id)\" from slide 1 of document id \"\(id)\"") }
             commandLog("slides: \(s("title")), \(slides.count + 1) slides")
             return ("OK: \(slides.count + 1) slides are open in Keynote.", false)
         case "mail_draft":
@@ -1262,6 +1294,35 @@ final class Brain {
         case "folder_summary":
             onProgress("Taking a look…")
             return await folderSummary(expand(s("path")))
+        case "read_files":
+            let path = expand(s("path"))
+            onProgress("Reading \((path as NSString).lastPathComponent)…")
+            return await Files.read(path)
+        case "organise_files":
+            let folder = expand(s("folder"))
+            do {
+                let changes = try Files.check(folder, input["moves"] as? [[String: Any]] ?? [])
+                guard !changes.isEmpty else { return ("Everything is already named and placed like that.", false) }
+                let (ok, said) = await gate(.consequential, .other, s("summary").isEmpty ? "Rename or move \(changes.count) files in \((folder as NSString).lastPathComponent)?" : s("summary"))
+                guard ok else { return (declined(said), false) }
+                let made = Files.newFolders(changes, in: folder)
+                var done: [Files.Change] = []
+                for c in changes {
+                    if Task.isCancelled { break }
+                    onProgress((c.to as NSString).deletingPathExtension)
+                    do { try Files.apply(c, in: folder) } catch {
+                        Files.revert(done, in: folder, made: made)
+                        return ("“\(c.from)” couldn't be moved (\(error.localizedDescription)), so everything was put back.", true)
+                    }
+                    done.append(c)
+                    // Quick, but slow enough to follow by eye.
+                    try? await Task.sleep(nanoseconds: UInt64(min(90, 1800 / changes.count)) * 1_000_000)
+                }
+                let all = done
+                undo.append(("the changes to \(all.count) files", { Files.revert(all, in: folder, made: made) }))
+                commandLog("files: \(all.count) renamed or moved in \(folder)")
+                return ("Done: \(all.count) files.", false)
+            } catch { return ((error as? Files.Trouble)?.text ?? error.localizedDescription, true) }
         case "find_files":
             onProgress("Looking for it…")
             return (findFiles(s("query")), false)
@@ -1403,7 +1464,8 @@ final class Brain {
                     return ("Pressed \(pressed.joined(separator: ", ")), then \(picked[n].label) wouldn't press, so the rest weren't tried." + (await after(app, before)), true)
                 }
                 pressed.append(picked[n].label)
-                try? await Task.sleep(nanoseconds: 10_000_000)
+                // A few presses in view are worth being able to follow.
+                try? await Task.sleep(nanoseconds: app.isActive && list.count <= 6 && Flight.on ? 180_000_000 : 10_000_000)
                 if !moved { moved = AppControl.shared.texts(app) != shown }
             }
             commandLog("app press: \(pressed.joined(separator: ", ")) in \(name)")
@@ -1726,6 +1788,7 @@ private func folderSummary(_ path: String) async -> (String, Bool) {
             Likely duplicates (same name with (1), (2)…): \(dupes.isEmpty ? "none" : dupes.map { "\($0.key) ×\($0.value)" }.joined(separator: ", "))
             Newest: \(newest.joined(separator: "; "))
             Largest: \(largest.joined(separator: "; "))
+            \(items.count <= 120 ? "Every item: " + items.map { $0.dir ? $0.name + "/" : $0.name }.sorted().joined(separator: "; ") : "Too many to list here: \(items.count - 12) more.")
             """
             c.resume(returning: (out, false))
         }
@@ -1784,7 +1847,7 @@ func shellRisk(_ cmd: String) -> Risk {
         ("\\brm\\s+(-[a-z]*[rR]|--recursive)|\\brm\\s+-[a-z]*f[a-z]*\\s+[~/]", "recursive or forced deletes are not allowed"),
         ("\\b(mkfs|diskutil\\s+(erase|partition|zero)|dd\\s+if=|newfs)", "it could erase a disk"),
         ("(curl|wget)[^|]*\\|\\s*(ba|z)?sh\\b|\\|\\s*(ba|z)?sh\\s*$", "downloading and running scripts is not allowed"),
-        ("\\bsecurity\\s+(find|dump|delete|export)|keychain|\\.ssh/|\\.intent\\.env|\\.aws/|\\.gnupg", "it touches passwords or keys"),
+        ("\\bsecurity\\s+(find|dump|delete|export)|keychain|\\.ssh/|\\.wingsuit\\.env|\\.aws/|\\.gnupg", "it touches passwords or keys"),
         ("\\b(shutdown|reboot|halt)\\b|launchctl\\s+(unload|bootout|remove)|csrutil|spctl|tccutil|\\bchown\\b|chmod\\s+-R", "it changes the system"),
         (":\\(\\)\\s*\\{", "it could hang the Mac"),
     ]
