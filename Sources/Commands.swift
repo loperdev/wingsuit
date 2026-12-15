@@ -484,6 +484,15 @@ enum Windows {
         return AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &v) == .success && (v as? Bool) == true
     }
 
+    // A full-screen window can't be moved or minimised until it has come back, which macOS animates.
+    private static func leaveFullScreen(_ w: AXUIElement) {
+        func full() -> Bool { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(w, "AXFullScreen" as CFString, &v) == .success && (v as? Bool) == true }
+        guard full() else { return }
+        AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, kCFBooleanFalse)
+        for _ in 0..<30 where full() { usleep(50_000) }
+        usleep(700_000)
+    }
+
     // A named app minimises all its windows; "this" only the one in front.
     static func minimise(_ q: String) -> String {
         guard Keyboard.trusted(prompt: true) else { return "Allow Wingsuit in System Settings › Privacy & Security › Accessibility, then try again." }
@@ -491,7 +500,7 @@ enum Windows {
         let name = app.localizedName ?? q
         let targets = q.isEmpty ? (focused(app) ?? list(app).first).map { [$0] } ?? [] : list(app).filter { !minimised($0) }
         guard !targets.isEmpty else { return q.isEmpty ? "I can't find a window to minimise." : "\(name) has no open window." }
-        for w in targets { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanTrue) }
+        for w in targets { leaveFullScreen(w); AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanTrue) }
         // Some windows take a moment to report it; full-screen ones refuse.
         for _ in 0..<10 { if targets.allSatisfy(minimised) { return "Minimised \(name)" }; usleep(50_000) }
         return "That didn't work: \(name) wouldn't minimise."
@@ -503,6 +512,7 @@ enum Windows {
         if how.hasPrefix("full") {
             return AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, kCFBooleanTrue) == .success ? "Full screen" : "That didn't work: this window can't go full screen."
         }
+        leaveFullScreen(w)
         var pv: CFTypeRef?, sv: CFTypeRef?
         var p = CGPoint.zero, s = CGSize.zero
         guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pv) == .success, AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sv) == .success else { return "I can't find a window to resize." }

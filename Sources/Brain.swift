@@ -216,6 +216,10 @@ let TOOLS: [[String: Any]] = [
     tool("recent_receipts", "List what Wingsuit has booked, ordered or paid for recently, newest first.", [:]),
     tool("resume_task", "Get the goal and steps of the last task that was stopped before it finished, to carry on from there.", [:]),
     tool("media", "Control the video or audio playing in the active Chrome tab.", ["action": ["type": "string", "enum": ["play", "pause", "mute", "unmute", "fullscreen"]]]),
+    tool("make_slides", "Build a new Keynote presentation from your words and leave it open. title and subtitle are the first slide; slides are the rest, in order. 'A three slide deck' means the title slide plus two. look: dark, light or plain.", [
+        "title": str, "subtitle": str, "look": ["type": "string", "enum": ["dark", "light", "plain"]],
+        "slides": ["type": "array", "items": ["type": "object", "properties": ["title": str, "bullets": ["type": "array", "items": str]], "required": ["title", "bullets"]]],
+    ]),
     tool("mail_draft", "Write an email in Apple Mail: it opens on screen addressed and filled in for the user to check and send. Wingsuit never presses Send in Mail. to and cc are comma-separated addresses (look names up with Contacts via run_applescript if needed).", ["to": str, "cc": str, "subject": str, "body": str]),
     tool("message_send", "Send a text through Messages (iMessage or SMS) as the user. to is a contact's name, a phone number or an email; names are looked up in Contacts. Wingsuit asks the user before sending to someone the first time; a yes 'always' for that person is remembered.", ["to": str, "text": str]),
     tool("add_note", "Create a note in Apple Notes.", ["title": str, "body": str]),
@@ -275,6 +279,7 @@ func systemPrompt() -> String {
     - If the user says stop, or a task ends before it's finished, the steps are kept: when they ask to carry on, call resume_task and continue from where it left off.
     - Mac apps (Slack, Teams, Notes, Finder, System Settings, dialogs…): work in them in the background with app_items, app_press, app_type and app_menu. They don't bring the app forward or touch the user's mouse and keyboard, so the user keeps working; the user approves each app once. Don't open_app first unless the user asked to see it. app_menu runs any menu command ('File > Save', 'Edit > Select All'). If a result says a step needs the screen, Wingsuit has already asked the user about taking over; just carry on.
     - Screenshots show the screen Wilco is on (the context says which, and where the front window is); with two screens, move the character to the right one first when needed. Screenshots and clicks (the computer tools: screenshot, zoom, clicks, type, key, scroll) take over the user's mouse and keyboard and Wingsuit asks before that, so use them only to read what's visible (Slack's Activity list, an error, a message: take a screenshot straight away) or for what the app tools can't reach. Before clicking anything that sends, deletes, posts or submits, zoom on it to confirm it's the right control, then call confirm. After an action that should change the screen, take a screenshot to check it worked before telling the user. Coordinates are the screenshot's pixels, which are the screen's points.
+    - A new presentation goes to make_slides in one call: you write the words, it builds the deck in Keynote. Short titles, two to four bullets of under twelve words each. Numbers can't make charts for you: say so rather than trying.
     - A job that takes several steps in an app's window (or typing in one) goes to screen_job in one call, with every detail; it looks, acts, checks and reports. Use app_items, app_press and the rest yourself only for a single quick step or to read something.
     - If the user answers a confirmation with something other than yes or no, treat their words as new information and continue from there.
     - After opening any search or list page, use page_read and page_click to act on it rather than stopping.
@@ -353,7 +358,7 @@ final class Brain {
         """
 
     // Apps with better routes than their windows (and their own rules about sending).
-    nonisolated private static let ownTools: Set<String> = ["mail", "messages", "notes", "reminders", "calendar", "slack", "whatsapp", "google chrome", "safari", "microsoft teams", "terminal"]
+    nonisolated private static let ownTools: Set<String> = ["mail", "messages", "notes", "reminders", "calendar", "slack", "whatsapp", "google chrome", "safari", "microsoft teams", "terminal", "keynote", "pages", "numbers"]
 
     // "Work out 12 times 9 in Calculator": plainly a job in a named app, so it can start at once
     // without a first call to decide that. Anything that leans on the conversation, asks a
@@ -1132,6 +1137,52 @@ final class Brain {
             }
             let (_, err) = Chrome.js(code)
             return err.map { ($0, true) } ?? ("Done: \(action).", false)
+        case "make_slides":
+            let slides = input["slides"] as? [[String: Any]] ?? []
+            guard !s("title").isEmpty, slides.count <= 30 else { return ("It needs a title, and at most 30 slides.", true) }
+            onProgress("Wilco")
+            let theme = ["dark": "Dynamic Clouds Dark", "light": "Dynamic Clouds Light"][s("look").isEmpty ? "dark" : s("look")] ?? "Basic White"
+            // Theme names are translated on some Macs; without this one, Keynote's own default does.
+            let (id, failed) = Chrome.run("""
+            tell application "Keynote"
+            activate
+            try
+            set d to make new document with properties {document theme:theme "\(theme)"}
+            on error
+            set d to make new document
+            end try
+            tell slide 1 of d
+            set object text of default title item to "\(esc(s("title")))"
+            try
+            set object text of default body item to "\(esc(s("subtitle")))"
+            end try
+            end tell
+            return id of d
+            end tell
+            """)
+            guard let id, failed == nil else { return (failed ?? "Keynote didn't make the document.", true) }
+            for (n, one) in slides.enumerated() {
+                if Task.isCancelled { return ("Stopped after \(n + 1) slides.", true) }
+                let head = one["title"] as? String ?? ""
+                onProgress("Slide \(n + 2): \(head)")
+                let body = (one["bullets"] as? [String] ?? []).map { "\"\(esc($0))\"" }.joined(separator: " & return & ")
+                let (_, err) = Chrome.run("""
+                tell application "Keynote"
+                set d to document id "\(esc(id.trimmingCharacters(in: .whitespacesAndNewlines)))"
+                set n to make new slide at end of slides of d
+                tell n
+                set object text of default title item to "\(esc(head))"
+                set object text of default body item to \(body.isEmpty ? "\"\"" : body)
+                end tell
+                set current slide of d to n
+                end tell
+                """)
+                if let err { return ("Slide \(n + 2) didn't go in: \(err)", true) }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+            _ = Chrome.run("tell application \"Keynote\" to tell document id \"\(esc(id.trimmingCharacters(in: .whitespacesAndNewlines)))\" to set current slide to slide 1")
+            commandLog("slides: \(s("title")), \(slides.count + 1) slides")
+            return ("OK: \(slides.count + 1) slides are open in Keynote.", false)
         case "mail_draft":
             // Draft-first: the message opens in Mail with everything filled in; the user presses Send.
             onProgress("Drafting in Mail…")

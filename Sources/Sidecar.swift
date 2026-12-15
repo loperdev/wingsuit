@@ -615,7 +615,7 @@ enum Replies {
     }
 
     // Tools whose effect shows on screen. Claude marks the one that finishes a request with last: true.
-    static let silent: Set<String> = ["open_app", "open_url", "chrome_switch_tab", "chrome_close_tab", "media", "open_file", "press_keys", "run_applescript", "run_shell", "app_menu", "app_press", "page_click", "mail_draft"]
+    static let silent: Set<String> = ["open_app", "open_url", "chrome_switch_tab", "chrome_close_tab", "media", "open_file", "press_keys", "run_applescript", "run_shell", "app_menu", "app_press", "page_click", "mail_draft", "make_slides"]
 
     static func needsWords(_ out: String) -> Bool {
         out.range(of: "\\bOK\\b.*\\?|need|not approved|\\bask\\b|error|fail|couldn.t|can.t|not found|no such", options: [.regularExpression, .caseInsensitive]) != nil

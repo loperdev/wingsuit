@@ -17,7 +17,11 @@ An open-source alternative to OpenAI Skydive that works with Claude, OpenAI, Ope
 
 <p align="center"><a href="#try-it">Try it</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#wingsuit-freefall-and-openai-skydive-compared">Compare</a> · <a href="#use-any-ai-model">Models</a> · <a href="#safety">Safety</a> · <a href="PRIVACY.md">Privacy</a></p>
 
-<p align="center"><img src="assets/mac-voice-command-calculator.gif" width="700" alt="Asked to work out 245 times 18 in Calculator, Wingsuit says Wilco, presses the buttons and finishes in 2.4 seconds."></p>
+<p align="center"><img src="assets/make-a-presentation-by-voice.gif" width="720" alt="One sentence, 'Make a Keynote pitch for a dog walking business', becomes a seven-slide Keynote presentation in ten seconds."></p>
+
+<p align="center"><img src="assets/tidy-mac-files-by-voice.gif" width="720" alt="Asked to tidy a messy folder, Wingsuit asks first, then sorts 16 files into folders in 6.6 seconds."></p>
+
+<p align="center"><sub>Recorded on a real Mac at real speed. Requests were typed in for the recordings.</sub></p>
 
 Say what you want done. Wilco, the one in the wingsuit, answers with its own name (it's pilot for "will do"), works in your real apps and your real browser, and asks before it sends, pays or deletes anything. There's no subscription and no waiting list, and **it works in the UK and Europe.**
 
@@ -39,7 +43,7 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 - "Open Safari" *(no key needed)*
 - "Put this window on the left" *(no key needed)*
 - "In Calculator, work out 128 times 37"
-- "Draft an email to Sam saying I'm running late"
+- "Make a Keynote pitch for a dog walking business"
 
 **Esc twice stops everything.**
 
@@ -51,17 +55,19 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 | **Windows** | "Put this window on the left" · "Make it bigger" · "Centre this window" | No |
 | **Tabs and media** | "Next tab" · "Scroll down" · "Open a new Google Sheet" · "Pause the music" | No |
 | **Typing** | "Type hello" · "Copy that" · "Paste it" · "Select all" | No |
+| **Presentations** | "Make a Keynote pitch for a dog walking business" | Yes |
+| **Files** | "Tidy up the folder called Messy on my desktop" | Yes |
 | **Jobs inside an app** | "In Calculator, work out 915 minus 78, then divide by 9" | Yes |
 | **On the web** | "Find flights to Lisbon next Friday and tell me the cheapest" | Yes |
 | **Writing** | "Draft an email to Sam saying I'm running late" (you press send) | Yes |
 | **Questions** | "What's 15 percent of 80?" · "Summarise this page" | Yes |
 | **Your own routines** | "Every weekday at 8, tell me what's on today" · "Watch how I do this" | Yes |
 
-<p align="center"><img src="assets/move-windows-by-voice.gif" width="700" alt="Moving a Mac window to the left half and then the right half of the screen by voice, with no AI model involved."></p>
+<p align="center"><img src="assets/instant-mac-voice-commands.gif" width="720" alt="A Mac window moves left, right, full size, smaller and away on command, instantly and with no AI model."></p>
 
 ### How it works
 
-- **Quick things happen at once.** Everyday commands are recognised on the spot, with no AI model and no cost. The window above moved in a tenth of a second.
+- **Quick things happen at once.** Everyday commands are recognised on the spot, with no AI model and no cost. Each move above took about a tenth of a second.
 - **Longer jobs get a "Wilco".** Wingsuit reads the app's real buttons and fields through macOS Accessibility, plans several presses at a time, and checks what's on screen before it says it's done.
 - **It works in the background where the app allows it,** so your pointer and front window stay yours.
 - **It keeps quiet.** If you can see it happened, it doesn't tell you about it. Questions get a spoken answer. You can change this in Settings.
@@ -118,8 +124,6 @@ Every run put the right result on screen. DeepSeek kept going afterwards in the 
 **Voice:** with no extra key, Wingsuit uses your Mac's own speech recognition and voice. Add an [ElevenLabs](https://elevenlabs.io) key and `uv` for a more natural voice that you can interrupt.
 
 ## Safety
-
-<p align="center"><img src="assets/asks-before-acting.gif" width="560" alt="Wingsuit shows a pop-up asking to work in Calculator for the first time, and carries on once it is allowed."></p>
 
 - **Always asks** before sending, paying, deleting or filling in a saved secret, with a pop-up you can click or answer out loud. A yes covers only the question it answered.
 - **Asks once per app** before working in it.
