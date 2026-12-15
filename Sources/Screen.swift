@@ -38,6 +38,11 @@ final class Screen {
         return f.isComposer
     }
 
+    var editing: Bool {
+        guard AXIsProcessTrusted(), let el = attr(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) else { return false }
+        return ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(attr(el as! AXUIElement, kAXRoleAttribute) as? String ?? "")
+    }
+
     // The field that currently has keyboard focus, e.g. `text area “Message to Sam”`.
     func focused() -> (description: String, isComposer: Bool) {
         guard AXIsProcessTrusted(), let el = attr(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) else { return ("unknown field", false) }

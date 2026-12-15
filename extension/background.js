@@ -318,6 +318,11 @@ function describeRef(ref) {
   const txt = (s) => (s || "").replace(/\s+/g, " ").trim();
   const fromLabel = e.labels && e.labels.length ? e.labels[0].innerText : (e.id ? (document.querySelector(`label[for="${CSS.escape(e.id)}"]`) || {}).innerText : "");
   const label = txt(e.getAttribute("aria-label") || fromLabel || e.innerText || e.placeholder || e.value || e.title || e.getAttribute("name") || "");
+  // Where it is on the screen, so the character can go there.
+  let r = e.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center" }); r = e.getBoundingClientRect(); }
+  const zoom = outerWidth / innerWidth || 1;
+  const top = screenY + outerHeight - innerHeight * zoom;
   const near = txt((e.closest("form, section, article, li, tr, [role=dialog], div") || e.parentElement || {}).innerText || "").slice(0, 300);
   return {
     label: label.slice(0, 120),
@@ -329,6 +334,7 @@ function describeRef(ref) {
     near,
     url: location.href,
     title: document.title,
+    sx: screenX + r.left * zoom, sy: top + r.top * zoom, sw: r.width * zoom, sh: r.height * zoom,
   };
 }
 

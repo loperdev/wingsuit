@@ -66,6 +66,14 @@ private func askingFirst() {
         check(effect == .consequential && reason == want, "pressing “\(label)” \(url) is \(want), got \(effect) \(reason)")
     }
     same(Policy.classify(label: "Next page").0, .navigate, "an ordinary button")
+    for l in ["Move to Bin", "Empty Bin", "Empty the Trash"] { same(Policy.classify(label: l).1, .delete, "“\(l)”") }
+    for h in ["Message Sam", "Write a comment", "Reply", "", "What's happening?", "Search messages reply"] { same(Policy.enterOnPage(hint: h, url: "https://chat.example"), .send, "Enter in “\(h)” on a page") }
+    for h in ["Search", "search q search", "Where to?", "Find a product"] { same(Policy.enterOnPage(hint: h, url: "https://shop.example"), .none, "Enter in the search box “\(h)”") }
+    same(Policy.enterOnPage(hint: "Search", url: "https://shop.example/checkout"), .pay, "Enter on a payment page")
+    for k in ["cmd+delete", "cmd+backspace", "alt+cmd+delete", "delete", "shift+cmd+delete"] { same(Policy.shortcut(k, app: "com.apple.finder", editing: false), .delete, "\(k) in Finder") }
+    same(Policy.shortcut("backspace", app: "com.apple.TextEdit", editing: true), .none, "Backspace while writing")
+    same(Policy.shortcut("cmd+shift+d", app: "com.apple.mail", editing: true), .send, "Mail's send shortcut")
+    same(Policy.shortcut("cmd+s", app: "com.apple.mail", editing: false), .none, "an ordinary shortcut")
     for mode in Autonomy.allCases {
         Policy.autonomy = mode
         for r in [Reason.pay, .delete, .secret] { check(Policy.needsOK(.consequential, r), "\(mode) must ask before \(r)") }

@@ -84,7 +84,7 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 - **Quick things happen at once.** Everyday commands are recognised on the spot, with no AI model and no cost. Each move above took about a tenth of a second.
 - **Longer jobs get a "Wilco".** Wingsuit reads the app's real buttons and fields through macOS Accessibility, plans several presses at a time, and checks what's on screen before it says it's done.
 - **You can follow along.** When the app is in front, Wilco flies to whatever he's pressing.
-- **It works in the background where the app allows it,** so your pointer and front window stay yours.
+- **It works in the background where the app allows it,** so your pointer and front window stay yours. If a button won't respond that way, it borrows the mouse for a moment and puts it back.
 - **It reads paper too.** Scans and photos of documents are turned into text on your Mac, and only the words go to your model.
 - **It keeps quiet.** If you can see it happened, it doesn't tell you about it. Questions get a spoken answer. You can change this in Settings.
 - **It works on web pages** through a small Chrome helper that only talks to Wingsuit on your Mac.
@@ -149,7 +149,7 @@ George is the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) model, run on 
 
 ## Safety
 
-- **Always asks** before paying, deleting or filling in a saved secret. No setting turns that off.
+- **Always asks** before it knowingly pays, deletes or fills in a saved secret. No setting turns that off. It goes by a button's English words and known shortcuts, so an unlabelled or foreign-language button could slip through.
 - **Asks before sending** too, unless you choose the Trusting setting or save a rule such as "always send messages in Slack".
 - **A yes covers only the question it answered.** Click the pop-up or say it out loud.
 - **Asks once per app** before working in it.

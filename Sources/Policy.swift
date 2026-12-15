@@ -42,7 +42,7 @@ enum Policy {
     }
 
     static let payWords = "\\b(pay|buy|purchase|place order|book now|complete booking|confirm and pay|checkout|check out|subscribe|order now|reserve|make payment|pay now)\\b"
-    static let deleteWords = "\\b(delete|remove|discard|empty trash|erase|uninstall|cancel (booking|order|subscription)|unsubscribe)\\b"
+    static let deleteWords = "\\b(delete|remove|discard|empty (the )?(trash|bin)|move to (the )?(trash|bin)|erase|uninstall|cancel (booking|order|subscription)|unsubscribe)\\b"
     static let sendWords = "\\b(send|post|submit|reply|publish|share|transfer|tweet|comment|apply|sign out|log out)\\b"
 
     // A button or link about to be pressed, by its label and the page it's on.
@@ -55,9 +55,25 @@ enum Policy {
         return (.navigate, .none)
     }
 
+    // Enter on a web page: harmless in a search box, but anywhere else it may send or post.
+    static func enterOnPage(hint: String, url: String) -> Reason {
+        if has(url, "checkout|payment|/pay\\b|purchase") { return .pay }
+        return has(hint, "\\b(search|find|filter|look ?up|jump to|go to|query|where|destination|postcode|location|address bar)|(^|\\s)q(\\s|$)") && !has(hint, "\\b(message|reply|comment|chat|compose|write|post|tweet|email|subject)\\b") ? .none : .send
+    }
+
+    // Shortcuts that delete or send by themselves. editing: the cursor is in text, where Delete only removes words.
+    static func shortcut(_ keys: String, app: String, editing: Bool) -> Reason {
+        let k = Set(keys.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init))
+        let erase = !k.isDisjoint(with: ["delete", "backspace", "forwarddelete", "del"])
+        if erase, !editing { return .delete }
+        if erase, k.contains("shift"), !k.isDisjoint(with: ["cmd", "command", "super", "meta"]) { return .delete }
+        if ["com.apple.mail", "com.microsoft.Outlook"].contains(app), !k.isDisjoint(with: ["cmd", "command", "super", "meta"]), k.contains("d") && k.contains("shift") || k.contains("return") || k.contains("enter") { return .send }
+        return .none
+    }
+
     // A shell command or AppleScript already judged risky by its own pattern list.
     static func classifyCommand(_ text: String) -> (Effect, Reason) {
-        if has(text, "\\b(rm|rmdir|trash|delete|unlink|srm|shred|diskutil erase|format)\\b") { return (.consequential, .delete) }
+        if has(text, "\\b(rm|rmdir|trash|delete|unlink|srm|shred|diskutil erase|format)\\b|key code (51|117)\\b") { return (.consequential, .delete) }
         if has(text, "\\b(mail|sendmail|curl -X POST|curl --data|send|post)\\b") { return (.consequential, .send) }
         return (.consequential, .other)
     }

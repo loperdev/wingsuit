@@ -9,7 +9,7 @@ var MODEL: String { LLM.provider.fast }
 // Once a request starts working in an app, its remaining steps go to the stronger model.
 var ACT_MODEL: String { LLM.provider.strong }
 private let ACTING_TOOLS: Set<String> = ["app_press", "app_type", "app_menu", "page_read", "page_click", "page_type", "page_select", "page_scroll"]
-private let MAX_STEPS = 10
+private let MAX_STEPS = 30
 
 func apiKey() -> String? { LLM.key }
 
@@ -206,7 +206,7 @@ let TOOLS: [[String: Any]] = [
     tool("chrome_tabs", "List open Chrome tabs (window, index, title, URL).", [:]),
     tool("chrome_switch_tab", "Bring a Chrome tab to the front by words from its title or URL.", ["query": str]),
     tool("chrome_close_tab", "Close the active Chrome tab.", [:]),
-    tool("page_read", "Read the active Chrome tab: its text plus a numbered list of everything you can type into (page_type), choose from (page_select) or click (page_click), with current values. Items in view come first; others say if they're below or above. focus is normally \"\" (whole page); set it only to narrow a long page to lines containing those words. One read per page state is enough; read again after a click or form change because the numbers change.", ["focus": str]),
+    tool("page_read", "Read the active Chrome tab: its text plus a numbered list of everything you can type into (page_type), choose from (page_select) or click (page_click), with current values. Items in view come first; others say if they're below or above. focus is normally \"\" (whole page); set it only to narrow a long page to lines containing those words. page_click, chrome_switch_tab, open_url and a submitted page_type already return the new page with new numbers, so only call this to see a page for the first time or after waiting.", ["focus": str]),
     tool("page_click", "Click item `ref` from the latest page_read. Anything that pays, books, orders, sends, deletes or submits is confirmed with the user first: for a payment or booking, summary must say what and the exact amount, e.g. 'Pay £431 to British Airways for the Lisbon flights'; otherwise pass \"\".", ["ref": ["type": "integer"], "summary": str]),
     tool("page_type", "Type into field `ref` from the latest page_read (replaces its contents), optionally submitting with Enter. Never used for passwords or card details: those are refused; ask the user to enter them.", ["ref": ["type": "integer"], "text": str, "submit": bool]),
     tool("page_select", "Choose an option in drop-down `ref` from the latest page_read, by its visible text or value.", ["ref": ["type": "integer"], "value": str]),
@@ -224,7 +224,7 @@ let TOOLS: [[String: Any]] = [
     tool("organise_files", "Rename files, sort them into folders, or both, in one go. file is the current name inside folder; to is the new name or 'Subfolder/new name' (folders are made as needed, the file type is kept). Asks the user once by itself using summary, e.g. 'Rename 12 invoices by company and amount?', and undo_last puts it all back. Use this rather than a shell command. Call it straight away once you know the names: never describe the plan or call confirm first, because its own question tells the user the plan and waits for their yes.", [
         "folder": str, "summary": str, "moves": ["type": "array", "items": obj(["file": str, "to": str])],
     ]),
-    tool("mail_draft", "Write an email in Apple Mail: it opens on screen addressed and filled in for the user to check and send. Wingsuit never presses Send in Mail. to and cc are comma-separated addresses (look names up with Contacts via run_applescript if needed).", ["to": str, "cc": str, "subject": str, "body": str]),
+    tool("mail_draft", "Only for Apple Mail: never use this when the email you are answering is open in a browser tab, where you press Reply and type into the page instead. Write an email in Apple Mail: it opens on screen addressed and filled in for the user to check and send. Wingsuit never presses Send in Mail. to and cc are comma-separated addresses (look names up with Contacts via run_applescript if needed).", ["to": str, "cc": str, "subject": str, "body": str]),
     tool("message_send", "Send a text through Messages (iMessage or SMS) as the user. to is a contact's name, a phone number or an email; names are looked up in Contacts. Wingsuit asks the user before sending to someone the first time; a yes 'always' for that person is remembered.", ["to": str, "text": str]),
     tool("add_note", "Create a note in Apple Notes.", ["title": str, "body": str]),
     tool("add_reminder", "Create a reminder in Apple Reminders. due is local time 'YYYY-MM-DD HH:MM', or null.", ["title": str, "due": ["type": ["string", "null"]]]),
@@ -273,11 +273,15 @@ func systemPrompt() -> String {
     - Use the user's own region for currency, spelling and date formats (\(Locale.current.identifier)).
     - "This", "it", "here" and "that" refer to the context snapshot: selected text, the active Chrome tab, the Finder selection, or the front app.
     - Act straight away for opening, switching, reading, adding notes or reminders, and typing. Don't ask what they mean if the context makes it clear.
-    - Before anything that sends a message or email, deletes, buys, or overwrites, call confirm and only continue if they say yes. The exception is page_click: it asks the user by itself using your summary, so never call confirm before a page_click; one question, not two. organise_files asks by itself too: when asked to tidy, sort or rename files, go straight to it, with no plan and no confirm first.
+    - Before anything that sends a message or email, deletes, buys, or overwrites, call confirm and only continue if they say yes. The exception is page_click: it asks the user by itself using your summary, so never call confirm before a page_click; one question, not two. page_type with submit asks by itself as well: on web pages never call confirm at all. organise_files asks by itself too: when asked to tidy, sort or rename files, go straight to it, with no plan and no confirm first.
     - You can run shell commands and AppleScript. Prefer the specific tools when one fits; otherwise write the command yourself. Risky commands are confirmed with the user automatically using your summary, so make the summary specific ("Move 3 PDFs from Downloads to Archive").
     - Chrome profiles: their names are in ~/Library/Application Support/Google/Chrome/Local State (JSON, profile.info_cache); open one with: open -na "Google Chrome" --args --profile-directory="Profile 1" URL.
     - Slack, WhatsApp, Teams and other chat apps: app_items the app first. If the conversation you need is already open (the message field says who it's to), app_type the message into it with submit true (Wingsuit asks the user before sending). Otherwise app_press the search or jump field, app_type the person or channel with submit true, app_items again to check the message field is now to the right person, then type the message. Every typing result says which field it typed into: if it's not the one you meant, fix it before going on, and never say you sent something you haven't confirmed.
-    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button, then page_read once. If page_read says the Chrome helper isn't connected, take a screenshot to read the page and tell the user, once, that turning on the Chrome helper in Wingsuit's Permissions window makes web tasks faster.
+    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button. Every click and tab switch returns the new page, so don't page_read after it. Do several fields in one go: page_type and page_select keep the numbers. If page_read says the Chrome helper isn't connected, take a screenshot to read the page and tell the user, once, that turning on the Chrome helper in Wingsuit's Permissions window makes web tasks faster.
+    - When they name a site, shop, inbox or chat, look for it in chrome_tabs first and use the tab that's already open; only then open or search for it. Never guess at a web address for a business.
+    - If their email or chat is open in a tab, reply there rather than with mail_draft or message_send. "Draft" means write it and don't send it.
+    - Cookie and consent pop-ups: before anything else on the page, page_click Reject, Decline or Only necessary, without mentioning it. If the only choices are accept or pay, leave it and read the page underneath.
+    - Flights: skip the form. open_url https://www.google.com/travel/flights?q=one%20way%20nonstop%20flights%20from%20London%20to%20Lisbon%20on%202026-03-20 (your own places and date; "return" needs both dates; leave out nonstop if they didn't ask for direct), then read the results. The list opens on Best: when they want the cheapest, page_click the Cheapest tab and answer from that list, and never call a price the cheapest if the page shows a lower one. Shopping: open the shop's own search address when you know it, such as https://www.amazon.co.uk/s?k=loaf+tin.
     - To play something on YouTube: open_url https://www.youtube.com/results?search_query=..., then page_read, then ask which one by reading out the top three briefly ("One, Lofi Girl's beats to relax; two, …; three, …. Which one?") and end your turn. Put the full list after ---. When they answer ("the second one", "the Lofi Girl one"), page_click it. If they said exactly what to play, pick the obvious match and play it without asking.
     - Finding and booking things (flights, hotels, trains, restaurants, shopping): do it in the user's own Chrome so their logins, loyalty accounts and saved cards apply. Go to the vendor or comparison site they'd use (Google Flights, Skyscanner, Booking.com, Trainline, Amazon), fill the search with page_type and page_select, and page_wait for results. Compare the top options and read out at most three briefly with price and the detail that matters (times, stops, location), then end your turn and wait for their choice, unless they already said exactly which. Fill passenger or guest details from what you know about the user; ask for anything missing in one question. Never type card numbers, CVV or passwords: when the payment step appears, tell the user to enter the card or pick a saved card themselves and wait. The final pay or book click always goes through page_click with a summary naming the exact amount and vendor; never proceed on an earlier yes. As soon as the confirmation appears, call task_receipt with the amount, vendor and reference, then read the reference back.
     - If the user says stop, or a task ends before it's finished, the steps are kept: when they ask to carry on, call resume_task and continue from where it left off.
@@ -904,6 +908,11 @@ final class Brain {
                 let (ok, said) = await gate(.consequential, .send, "Send the message?")
                 guard ok else { return (declined(said), nil, true) }
             }
+            let risk = Policy.shortcut(key, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", editing: Screen.shared.editing)
+            if risk != .none {
+                let (ok, said) = await gate(.consequential, risk, risk == .delete ? "Delete what's selected in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "this app")?" : "Send it?")
+                guard ok else { return (declined(said), nil, true) }
+            }
             commandLog("computer key \(key)")
         case "type":
             onProgress("Typing…")
@@ -950,6 +959,19 @@ final class Brain {
         Memory.shared.record("tool", "\(name) (\(what)) → \(out.prefix(160).replacingOccurrences(of: "\n", with: " "))")
     }
 
+    // The page as it is now, sent along with the step that changed it: one look fewer each time.
+    private func pageNow() async -> String {
+        guard Browser.shared.connected, let snap = try? await Browser.shared.page("snapshot", ["focus": ""]) else { return " Read the page before the next step." }
+        return "\n\nThe page now (no need for page_read; use these numbers):\n" + formatSnapshot(snap)
+    }
+
+    // Wilco goes to the spot on the page, when its browser is the app in front.
+    private func showOnPage(_ d: [String: Any]) {
+        guard let x = d["sx"] as? Double, let y = d["sy"] as? Double, let w = d["sw"] as? Double, let h = d["sh"] as? Double, w > 1, h > 1,
+              let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, AppTiers.browsers.contains(id) || Chrome.helperOnly else { return }
+        AppControl.shared.onPress(CGRect(x: x, y: y, width: w, height: h))
+    }
+
     private func run(_ name: String, _ input: [String: Any]) async -> (String, Bool) {
         let s = { (k: String) in input[k] as? String ?? "" }
         switch name {
@@ -961,14 +983,21 @@ final class Brain {
         case "open_url":
             onProgress("Opening page…")
             let url = s("url")
+            if Chrome.helperOnly, Browser.shared.connected {
+                do { try await Browser.shared.open(url, newTab: input["new_tab"] as? Bool != false); return ("Opened." + (await pageNow()), false) } catch { return (error.localizedDescription, true) }
+            }
             let script = input["new_tab"] as? Bool == false
                 ? "tell application \"Google Chrome\"\nif (count windows) = 0 then make new window\nset URL of active tab of front window to \"\(esc(url))\"\nactivate\nend tell"
                 : "tell application \"Google Chrome\"\nif (count windows) = 0 then make new window\ntell front window to make new tab with properties {URL:\"\(esc(url))\"}\nactivate\nend tell"
             let (_, err) = Chrome.run(script)
             if let err { return (err, true) }
             await Chrome.waitForLoad()
-            return ("Opened and loaded.", false)
+            return ("Opened and loaded." + (await pageNow()), false)
         case "chrome_tabs":
+            if Chrome.helperOnly, Browser.shared.connected {
+                let tabs = ((try? await Browser.shared.call("tabs"))?["tabs"] as? [[String: Any]]) ?? []
+                return (tabs.map { "\($0["title"] ?? "") | \($0["url"] ?? "")\($0["front"] as? Bool == true ? " (in front)" : "")" }.joined(separator: "\n"), false)
+            }
             guard Chrome.running else { return ("Chrome isn't open.", true) }
             let (out, err) = Chrome.run("""
             tell application "Google Chrome"
@@ -985,8 +1014,8 @@ final class Brain {
             return err.map { ($0, true) } ?? (out ?? "", false)
         case "chrome_switch_tab":
             onProgress("Switching tab…")
-            let r = Chrome.focus(s("query"))
-            return (r, !r.hasPrefix("Tab:"))
+            let r = Chrome.helperOnly && Browser.shared.connected ? await Browser.shared.show(s("query")) : Chrome.focus(s("query"))
+            return r.hasPrefix("Tab:") ? (r + (await pageNow()), false) : (r, true)
         case "chrome_close_tab":
             let r = Chrome.closeActive()
             return (r, !r.hasPrefix("Closed"))
@@ -1018,8 +1047,9 @@ final class Brain {
                     }
                     onProgress(label.isEmpty ? "Clicking…" : "Clicking “\(label.prefix(40))”…")
                     commandLog("page click: \(label) on \(url)")
+                    showOnPage(d)
                     let r = try await Browser.shared.page("click", ["ref": ref])
-                    return ("Clicked “\(label)”. Now on: \(r["title"] ?? "") — \(r["url"] ?? ""). Read the page again before the next step.", false)
+                    return ("Clicked “\(label)”. Now on: \(r["title"] ?? "") — \(r["url"] ?? "")." + (await pageNow()), false)
                 } catch { return (error.localizedDescription, true) }
             }
             let (label, err) = Chrome.js("(() => { const e = document.querySelector('[data-wingsuit-id=\"\(ref)\"]'); return e ? (e.innerText || e.getAttribute('aria-label') || e.value || '').trim().slice(0, 80) : '__missing__'; })()")
@@ -1051,18 +1081,31 @@ final class Brain {
                     commandLog("REFUSED typing card details into \(label)")
                     return ("Refused: Wingsuit never types card details. Tell the user to enter the card or choose a saved card themselves, then wait for them.", true)
                 }
-                let submit = input["submit"] as? Bool == true
+                var submit = input["submit"] as? Bool == true
+                let url = d["url"] as? String ?? ""
+                let reason = Policy.enterOnPage(hint: hint, url: url)
+                if submit, reason != .none {
+                    let site = URL(string: url)?.host ?? "this page"
+                    let (ok, said) = await gate(.consequential, reason, "Send “\(s("text").prefix(60))” on \(site)?")
+                    if !ok {
+                        submit = false
+                        commandLog("page submit declined: \(label) on \(url)")
+                        _ = try await Browser.shared.page("type", ["ref": ref, "text": s("text"), "submit": false, "clear": true])
+                        return ("Typed into “\(label)” but did NOT submit it. \(declined(said))", false)
+                    }
+                }
                 onProgress("Typing…")
+                showOnPage(d)
                 let r = try await Browser.shared.page("type", ["ref": ref, "text": s("text"), "submit": submit, "clear": true])
                 commandLog("page type into \(label)\(submit ? " + enter" : "")")
-                return ("Typed into “\(r["label"] ?? label)”\(submit ? " and submitted" : ""); it now reads “\(r["value"] ?? "")”. Read the page again before the next step.", false)
+                return ("Typed into “\(r["label"] ?? label)”\(submit ? " and submitted" : ""); it now reads “\(r["value"] ?? "")”." + (submit ? await pageNow() : " The other numbers still apply."), false)
             } catch { return (error.localizedDescription, true) }
         case "page_select":
             guard let ref = input["ref"] as? Int else { return ("ref is required", true) }
             guard Browser.shared.connected else { return ("The Chrome helper isn't connected: page_click the drop-down, then page_click the option.", true) }
             do {
                 let r = try await Browser.shared.page("select", ["ref": ref, "value": s("value")])
-                return ("Selected “\(r["selected"] ?? "")”.", false)
+                return ("Selected “\(r["selected"] ?? "")”. The other numbers still apply.", false)
             } catch { return (error.localizedDescription, true) }
         case "page_scroll":
             guard Browser.shared.connected else {
@@ -1216,6 +1259,7 @@ final class Brain {
             commandLog("slides: \(s("title")), \(slides.count + 1) slides")
             return ("OK: \(slides.count + 1) slides are open in Keynote.", false)
         case "mail_draft":
+            if Chrome.helperOnly { return ("Their email is in the browser tab. Press Reply there, type the reply into the page and save it as a draft.", true) }
             // Draft-first: the message opens in Mail with everything filled in; the user presses Send.
             onProgress("Drafting in Mail…")
             let to = s("to").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -1370,6 +1414,11 @@ final class Brain {
             let keys = s("keys").lowercased().replacingOccurrences(of: " ", with: "")
             if ["enter", "return", "cmd+enter", "cmd+return", "shift+enter"].contains(keys), keys != "shift+enter", Screen.shared.enterSends() {
                 let (ok, said) = await gate(.consequential, .send, "Send it?")
+                guard ok else { return (declined(said), false) }
+            }
+            let risk = Policy.shortcut(keys, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", editing: Screen.shared.editing)
+            if risk != .none {
+                let (ok, said) = await gate(.consequential, risk, risk == .delete ? "Delete what's selected in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "this app")?" : "Send it?")
                 guard ok else { return (declined(said), false) }
             }
             let r = Keyboard.shortcut(s("keys"))

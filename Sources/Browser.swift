@@ -164,6 +164,20 @@ final class Browser {
         return try await call(method, params, timeout: timeout)
     }
 
+    // Opening and switching tabs through the helper, with no AppleScript involved.
+    func open(_ url: String, newTab: Bool) async throws { _ = try await call("navigate", ["url": url, "newTab": newTab]) }
+    func show(_ query: String) async -> String {
+        let tabs = ((try? await call("tabs"))?["tabs"] as? [[String: Any]]) ?? []
+        let words = [query.lowercased()] + query.lowercased().split(separator: " ").map(String.init).filter { $0.count > 2 }
+        for w in words {
+            if let t = tabs.first(where: { (($0["title"] as? String ?? "") + " " + ($0["url"] as? String ?? "")).lowercased().contains(w) }), let id = t["id"] as? Int {
+                _ = try? await call("activate", ["tabId": id])
+                return "Tab: \(t["title"] as? String ?? "")"
+            }
+        }
+        return "No tab matches “\(query)”."
+    }
+
     // Every tab across every connected profile, the one in front marked.
     func allTabs() async -> [[String: Any]] {
         var out: [[String: Any]] = []

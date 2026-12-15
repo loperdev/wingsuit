@@ -263,11 +263,15 @@ final class Apps {
 // MARK: - Chrome
 
 enum Chrome {
-    static var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").isEmpty }
+    // WINGSUIT_HELPER_ONLY=1: browse through the Chrome helper alone and never look at Chrome itself.
+    // For filming and testing in a separate browser, with the user's own Chrome left out of it.
+    static let helperOnly = ProcessInfo.processInfo.environment["WINGSUIT_HELPER_ONLY"] != nil
+    static var running: Bool { !helperOnly && !NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").isEmpty }
 
     private static func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
 
     static func run(_ source: String) -> (String?, String?) {
+        if helperOnly, source.contains("Google Chrome") { return (nil, "Chrome isn't used in this mode.") }
         var error: NSDictionary?
         let out = NSAppleScript(source: source)?.executeAndReturnError(&error)
         if let error {
