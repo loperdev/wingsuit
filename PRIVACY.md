@@ -31,4 +31,4 @@ While Wingsuit is listening it hears the room, other people included. With Eleve
 
 ## Keeping everything on your Mac
 
-Pick Ollama or LM Studio as your model and don't add an ElevenLabs key. This is newer and less tested than the cloud models.
+Pick Ollama or LM Studio as your model and don't add an ElevenLabs key. We have not tested this route yet.

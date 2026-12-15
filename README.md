@@ -145,7 +145,7 @@ Wilco comes in ten colours. If you'd rather have no character at all, choose tha
 
 **Can I use it in the UK or Europe?** Yes. You bring your own key, so it works wherever your model provider does.
 
-**Can I control my Mac by voice without sending anything to the cloud?** Everyday commands, yes: Apple's speech recognition works on your Mac and no model is used. For bigger jobs, choose Ollama or LM Studio. That route hasn't been tested much yet.
+**Can I control my Mac by voice without sending anything to the cloud?** Everyday commands, yes: Apple's speech recognition works on your Mac and no model is used. For bigger jobs, choose Ollama or LM Studio. That route hasn't been tested yet, so please tell us how it goes.
 
 **Does it need a key?** Not for quick commands. Anything that needs thinking needs a key or a model running on your Mac.
 
