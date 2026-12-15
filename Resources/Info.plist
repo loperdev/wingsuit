@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>ai.fyltre.wingsuit</string>
+  <key>CFBundleName</key><string>Wingsuit</string>
+  <key>CFBundleDisplayName</key><string>Wingsuit</string>
+  <key>CFBundleExecutable</key><string>Wingsuit</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Wingsuit listens for “Hey Wilco” and your commands. Speech is recognised on this Mac, or by ElevenLabs when you've added a key for it.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Wingsuit turns what you say into commands on this Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Wingsuit reads your calendar overnight so it knows what's coming up. It stays on this Mac.</string>
+  <key>NSContactsUsageDescription</key><string>Wingsuit looks people up in Contacts when you ask it to text or email them by name.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Wingsuit switches, opens and closes Chrome tabs when you ask it to.</string>
+</dict>
+</plist>

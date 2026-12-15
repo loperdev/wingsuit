@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wingsuit</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  #puppet { position: absolute; width: 108vw; height: 108vw; left: -4vw; top: calc(100vh - 6px - 95vw); transform-origin: 50% 88%;
+            filter: drop-shadow(0 7px 7px rgba(0, 0, 0, .3)); will-change: transform; }
+  #puppet img, #puppet svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #badge { position: absolute; right: 6vw; top: calc(100vh - 6px - 84vw); width: 22vw; height: 22vw; border-radius: 50%; display: none;
+           align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0, 0, 0, .3); }
+  #badge svg { width: 62%; height: 62%; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  #caption { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font: 600 11px -apple-system, system-ui, sans-serif; color: #fff;
+             text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
+</style>
+</head>
+<body>
+<div id="puppet">
+  <img src="mascot.png" alt="">
+  <svg viewBox="0 0 1024 1024" aria-hidden="true">
+    <defs>
+      <radialGradient id="bead" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#3a3636"/><stop offset=".45" stop-color="#121010"/><stop offset="1" stop-color="#050404"/></radialGradient>
+      <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2"/></filter>
+      <clipPath id="mouthClip"><path id="mouthClipPath"/></clipPath>
+    </defs>
+    <g id="face">
+      <g transform="translate(512 453)">
+        <path id="mouth" fill="#35141a" stroke="#2a0f13" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+        <ellipse id="tongue" fill="#e9667f" clip-path="url(#mouthClip)"/>
+      </g>
+      <g class="eye" data-x="429" data-y="435"></g>
+      <g class="eye" data-x="595" data-y="435"></g>
+    </g>
+  </svg>
+</div>
+<div id="badge"><svg viewBox="0 0 24 24"><path id="badgeMark"/></svg></div>
+<div id="caption"></div>
+
+<script>
+// Wilco on the Mac: a painted knitted body with eyes and a mouth drawn live on top.
+// The app drives it through the same calls the old 3D character took.
+const post = m => { try { window.webkit?.messageHandlers?.log?.postMessage(String(m)); } catch (e) {} };
+const tell = m => { try { window.webkit?.messageHandlers?.event?.postMessage(String(m)); } catch (e) {} };
+window.onerror = (m, s, l) => post(`error: ${m} at ${l}`);
+
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+const puppet = $("puppet"), face = $("face");
+const eyes = [...document.querySelectorAll(".eye")].map(g => {
+  const add = (parent, tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  add(g, "ellipse", { cx: 0, cy: 4, rx: 26, ry: 25, fill: "#5a3a08", opacity: .45, filter: "url(#soft)" });
+  const lid = add(g, "g", {});
+  add(lid, "circle", { r: 22, fill: "url(#bead)" });
+  add(lid, "ellipse", { cx: -7, cy: -8, rx: 6.5, ry: 5.5, fill: "#fff", opacity: .92 });
+  add(lid, "circle", { cx: 8, cy: 9, r: 2.6, fill: "#fff", opacity: .3 });
+  return { g, lid, x: +g.dataset.x, y: +g.dataset.y };
+});
+
+const S = { state: "idle", user: 0, bot: 0, asking: false, mode: "none", gaze: [0, 0], cursor: [0, 0], calm: false,
+            lx: 0, ly: 0, mouth: .5, lid: 1, blink: 0, nextBlink: 2, drift: [0, 0], nextDrift: 0,
+            hop: 0, perk: 0, lean: [0, 0], leanUntil: 0 };
+
+window.debugHold = false;
+window.setOrb = (state, user, bot, asking) => { if (window.debugHold) return; Object.assign(S, { state, user: +user || 0, bot: +bot || 0, asking: !!asking }); };
+window.force = (state, user = 0, bot = 0, asking = false) => Object.assign(S, { state, user, bot, asking });
+window.setMode = mode => { S.mode = mode || "none"; };
+window.setGaze = (x, y) => { S.gaze = [+x || 0, +y || 0]; };
+window.setCursor = window.forceCursor = (x, y) => { S.cursor = [+x || 0, +y || 0]; };
+window.setReduceMotion = on => { S.calm = !!on; };
+window.setZoom = () => {};
+window.setLook = name => { document.querySelector("#puppet img").src = name ? `looks/${name}.png` : "mascot.png"; };
+window.setCaption = text => { $("caption").textContent = text || ""; };
+window.celebrate = () => { S.hop = 1; };
+window.wake = () => { S.perk = 1; };
+window.travel = (dx, dy, seconds) => { S.lean = [+dx || 0, +dy || 0]; S.leanUntil = performance.now() / 1000 + (+seconds || .6); };
+window.setBadge = kind => {
+  const b = $("badge");
+  b.style.display = kind === "done" || kind === "blocked" ? "flex" : "none";
+  b.style.background = kind === "done" ? "#2e9e6a" : "#d9822b";
+  $("badgeMark").setAttribute("d", kind === "done" ? "m5 12 5 5 9-10" : "M12 5v8M12 18v.5");
+};
+window.rigInfo = () => "knitted mascot";
+window.renderTo = window.renderPNG = window.renderCard = window.cardTo = () => "not available for the knitted mascot";
+// A short tour of what it can do, for "show me your looks".
+window.showcase = () => {
+  const steps = [["Listening", () => window.force("listening")], ["Thinking", () => window.force("thinking")], ["Speaking", () => window.force("speaking", 0, .7)],
+                 ["Asking", () => window.force("idle", 0, 0, true)], ["Done", () => { window.force("idle"); window.celebrate(); }], ["", () => {}]];
+  window.debugHold = true;
+  steps.forEach(([caption, go], i) => setTimeout(() => { window.setCaption(caption); go(); if (i === steps.length - 1) { window.debugHold = false; tell("showcase:done"); } }, i * 1800));
+};
+
+function drawMouth(o) {
+  const w = 25 - 3 * o, d = 5 + 31 * o, p = `M ${-w} 0 Q 0 ${3 - 2 * o} ${w} 0 C ${w} ${d * 1.32} ${-w} ${d * 1.32} ${-w} 0 Z`;
+  $("mouth").setAttribute("d", p); $("mouthClipPath").setAttribute("d", p);
+  const t = $("tongue"); t.setAttribute("cy", d * .98); t.setAttribute("rx", w * .62); t.setAttribute("ry", d * .42); t.setAttribute("opacity", Math.max(0, Math.min(1, (o - .18) * 3)));
+}
+
+const clamp = v => Math.max(-1, Math.min(1, v));
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now;
+  if (t > S.nextDrift) { S.drift = [(Math.random() - .5) * .5, (Math.random() - .5) * .3]; S.nextDrift = t + 1.6 + Math.random() * 2.4; }
+  // Where to look: the window it's working in, else the pointer, else a wandering gaze.
+  let tx, ty;
+  if (S.gaze[0] || S.gaze[1]) [tx, ty] = S.gaze;
+  else if (S.cursor[0] || S.cursor[1]) [tx, ty] = [S.cursor[0] * 1.6, S.cursor[1] * 1.6];
+  else [tx, ty] = S.drift;
+  if (S.state === "thinking" && !(S.gaze[0] || S.gaze[1])) { tx = .5 + S.drift[0] * .4; ty = -.6; }
+  const ease = 1 - Math.pow(.0005, dt);
+  S.lx += (clamp(tx) - S.lx) * ease; S.ly += (clamp(ty) - S.ly) * ease;
+
+  const speaking = S.state === "speaking", asleep = S.state === "paused" || S.mode === "sleep";
+  const target = speaking ? .06 + .94 * Math.pow(Math.min(1, S.bot * 1.6), .7) : S.state === "listening" ? .05 : S.state === "thinking" ? .1 : asleep ? .03 : S.state === "error" ? .02 : S.asking ? .16 : .5;
+  S.mouth += (target - S.mouth) * (1 - Math.pow(speaking ? 1e-9 : .002, dt));
+
+  if (asleep) S.lid += (.08 - S.lid) * ease;
+  else {
+    if (t > S.nextBlink) { S.blink = .16; S.nextBlink = t + 2.5 + Math.random() * 3.5; }
+    S.blink = Math.max(0, S.blink - dt);
+    S.lid = S.blink > 0 ? Math.max(.08, Math.abs(S.blink - .08) / .08) : 1;
+  }
+
+  face.setAttribute("transform", `translate(${S.lx * 6} ${S.ly * 5})`);
+  for (const e of eyes) { e.g.setAttribute("transform", `translate(${e.x + S.lx * 5} ${e.y + S.ly * 4})`); e.lid.setAttribute("transform", `scale(1 ${S.lid})`); }
+  drawMouth(S.mouth);
+
+  S.hop = Math.max(0, S.hop - dt * 1.6); S.perk = Math.max(0, S.perk - dt * 3);
+  const motion = S.calm ? .3 : 1, breath = Math.sin(t * 1.7);
+  const hop = Math.abs(Math.sin(S.hop * Math.PI * 2)) * S.hop * 14 * motion;
+  const listen = S.state === "listening" ? 1.02 + S.user * .03 : 1;
+  const lean = t < S.leanUntil ? S.lean[0] * 7 * motion : 0;
+  const tilt = S.lx * 1.2 + (S.asking ? 2.2 : 0) + lean;
+  const sx = (1 - breath * .004 - S.perk * .04) * listen, sy = (1 + breath * .008 + S.perk * .07 + (speaking ? Math.sin(t * 9) * .004 * S.mouth : 0)) * listen;
+  puppet.style.transform = `translateY(${-hop}px) rotate(${tilt}deg) scale(${sx}, ${sy})`;
+  requestAnimationFrame(frame);
+}
+drawMouth(.5); requestAnimationFrame(frame);
+
+// Test renders: mascot.html?state=speaking&bot=.8&ask=1&gaze=.6,-.3&badge=done
+const q = new URLSearchParams(location.search);
+if (q.has("state") || q.has("gaze") || q.has("badge") || q.has("ask")) {
+  window.debugHold = true;
+  window.force(q.get("state") || "idle", 0, +(q.get("bot") || 0), q.has("ask"));
+  if (q.has("gaze")) window.setGaze(...q.get("gaze").split(","));
+  if (q.has("badge")) window.setBadge(q.get("badge"));
+}
+post("knitted mascot ready");
+</script>
+</body>
+</html>

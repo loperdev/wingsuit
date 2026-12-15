@@ -1,0 +1,23 @@
+#!/bin/sh
+# Builds build/Wingsuit.app. Needs Xcode's Command Line Tools with Swift 6 and an Apple-silicon Mac.
+set -e
+cd "$(dirname "$0")/.."
+APP="${WINGSUIT_OUT:-build}/Wingsuit.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/sidecar" "$APP/Contents/Resources/chrome-extension"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+[ -n "$WINGSUIT_BUNDLE_ID" ] && plutil -replace CFBundleIdentifier -string "$WINGSUIT_BUNDLE_ID" "$APP/Contents/Info.plist"
+cp Resources/mascot.html Resources/mascot.png Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp -R Resources/looks "$APP/Contents/Resources/looks"
+cp voice/sidecar.py voice/patches.py voice/pyproject.toml voice/uv.lock "$APP/Contents/Resources/sidecar/"
+cp -R voice/models "$APP/Contents/Resources/sidecar/models"
+[ -d build/voice-runtime ] && cp -R build/voice-runtime "$APP/Contents/Resources/sidecar/runtime"
+cp extension/* "$APP/Contents/Resources/chrome-extension/"
+cp vendor/porcupine/libpv_porcupine.dylib "$APP/Contents/Frameworks/"
+cp vendor/porcupine/porcupine_params.pv "$APP/Contents/Resources/"
+swiftc -O -target arm64-apple-macos26.0 -swift-version 5 Sources/*.swift -o "$APP/Contents/MacOS/Wingsuit" -framework AppKit -framework Speech -framework AVFoundation -framework ApplicationServices -framework WebKit -framework Carbon -framework ScreenCaptureKit -framework Network -framework EventKit -framework FoundationModels
+# A stable identity keeps the Mac's permissions across rebuilds; an ad-hoc signature loses them.
+ID="${WINGSUIT_SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Wingsuit Local/ {print $2; exit}')}"
+codesign --force --sign "${ID:--}" "$APP/Contents/Frameworks/libpv_porcupine.dylib"
+codesign --force --sign "${ID:--}" "$APP"
+echo "Built $APP (signed: ${ID:-ad-hoc})"
