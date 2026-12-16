@@ -19,13 +19,15 @@ An open-source alternative to OpenAI Skydive that works with Claude, OpenAI, Ope
 
 <p align="center"><a href="#try-it">Try it</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#wingsuit-and-openai-skydive-compared">Compare</a> · <a href="#use-any-ai-model">Models</a> · <a href="#safety">Safety</a> · <a href="PRIVACY.md">Privacy</a></p>
 
+<p align="center"><img src="assets/calendar-email-and-flights-by-voice.gif" width="760" alt="From one sentence, Wingsuit moves a meeting in Google Calendar, writes an email about it in Gmail and finds the cheapest direct flight on Google Flights, in 26 seconds."></p>
+
 <p align="center"><img src="assets/sort-invoices-by-voice.gif" width="760" alt="Asked to sort an invoices folder, Wingsuit reads twelve scanned invoices, asks first, then renames each by company and amount and moves the overdue ones into their own folder, in ten seconds."></p>
 
 <p align="center"><img src="assets/make-a-presentation-by-voice.gif" width="760" alt="One sentence, 'Make me a pitch for a dog walking business called Pawsome Walks, and present it', becomes a colourful seven-slide Keynote presentation, playing full screen in eight seconds."></p>
 
 <p align="center"><img src="assets/play-chess-by-voice.gif" width="760" alt="Asked to play the Queen's Gambit in Chess, Wilco flies onto the board and presses the squares to play d4 and then c4."></p>
 
-<p align="center"><sub>Real Mac, real speed. The requests were typed in for filming, the invoices are made up, and the captions, labels and timer were added afterwards.</sub></p>
+<p align="center"><sub>Real Mac, real speed. The requests were typed in for filming, the meetings and invoices are made up, and the captions, labels and timer were added afterwards.</sub></p>
 
 Say what you want done. Wilco, the one in the wingsuit, answers with its own name (it's pilot for "will do"), works in your real apps and your real browser, and asks before it sends, pays or deletes anything. There's no subscription and no waiting list, and **it works in the UK and Europe.**
 
@@ -72,7 +74,7 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 | **Files** | "Tidy up the folder called Messy on my desktop" · "Undo that" | Yes |
 | **Presentations** | "Make me a pitch for a dog walking business, and present it" | Yes |
 | **Jobs inside an app** | "In Calculator, work out 915 minus 78, then divide by 9" · "In Chess, play the Queen's Gambit" | Yes |
-| **On the web** | "Find flights to Lisbon next Friday and tell me the cheapest" | Yes |
+| **On the web** | "Move my design crit to tomorrow, email Priya to say so, and find the cheapest flight to Lisbon on Friday" | Yes |
 | **Writing** | "Draft an email to Sam saying I'm running late" (you press send) | Yes |
 | **Questions** | "What's 15 percent of 80?" · "Summarise this page" | Yes |
 | **Your own routines** | "Every weekday at 8, tell me what's on today" · "Watch how I do this" | Yes |

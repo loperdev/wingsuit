@@ -105,6 +105,12 @@ async function exec(tabId, func, args = []) {
 }
 
 const methods = {
+  // Picks up a newer copy of these files.
+  async reload() {
+    setTimeout(() => chrome.runtime.reload(), 200);
+    return {};
+  },
+
   async tabs() {
     const tabs = await chrome.tabs.query({});
     const win = await chrome.windows.getLastFocused().catch(() => null);
@@ -238,8 +244,15 @@ function snapshotPage(focus, maxItems, maxText) {
     document.querySelectorAll("[data-wingsuit-ref]").forEach((e) => e.removeAttribute("data-wingsuit-ref"));
     const all = [...document.querySelectorAll(sel)].filter(vis);
     const set = new Set(all);
-    // Keep the innermost control when controls nest (a link wrapping a button).
-    const cands = all.filter((e) => ![...e.querySelectorAll(sel)].some((c) => set.has(c)));
+    // When controls nest, keep the inner one (a link wrapping a button), unless it's only a small
+    // extra in the corner of the outer one (a tab with an info icon): then both count.
+    const area = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+    const cands = all.filter((e) => {
+      const inner = [...e.querySelectorAll(sel)].filter((c) => set.has(c));
+      if (!inner.length) return true;
+      const own = /^(tab|option|menuitem|menuitemradio|button|radio|checkbox)$/.test(e.getAttribute("role") || "") || e.tagName === "BUTTON";
+      return own && inner.reduce((n, c) => n + area(c), 0) < area(e) * 0.35;
+    });
     const q = (focus || "").toLowerCase().split(/\s+/).filter(Boolean);
     const withRect = cands.map((e) => ({ e, r: e.getBoundingClientRect() }));
     withRect.sort((a, b) => Number(inView(b.r)) - Number(inView(a.r)));
@@ -344,12 +357,22 @@ function clickRef(ref) {
   const label = ((e.getAttribute("aria-label") || e.innerText || e.value || e.title || "") + "").replace(/\s+/g, " ").trim().slice(0, 100);
   e.scrollIntoView({ block: "center", inline: "nearest" });
   const r = e.getBoundingClientRect();
-  const opts = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  // Land on what's really under that point, as a mouse would: many sites listen on an inner part.
+  const hit = document.elementFromPoint(x, y);
+  const to = hit && e.contains(hit) ? hit : e;
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: screenX + x, screenY: screenY + y, button: 0 };
+  const fire = (type, more) => to.dispatchEvent(type.startsWith("pointer")
+    ? new PointerEvent(type, { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1, ...more })
+    : new MouseEvent(type, { ...at, ...more }));
+  for (const type of ["pointerover", "mouseover", "pointermove", "mousemove"]) fire(type, { buttons: 0 });
+  fire("pointerdown", { buttons: 1, pressure: 0.5 });
+  fire("mousedown", { buttons: 1, detail: 1 });
   try { e.focus({ preventScroll: true }); } catch {}
-  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
-    e.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, { ...opts, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, opts));
-  }
-  e.click();
+  fire("pointerup", { buttons: 0 });
+  fire("mouseup", { buttons: 0, detail: 1 });
+  // detail 1 is a mouse click; a bare click() counts as the keyboard, which some menus ignore.
+  fire("click", { buttons: 0, detail: 1 });
   return { label };
 }
 
