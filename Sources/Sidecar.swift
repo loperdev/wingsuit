@@ -140,7 +140,25 @@ final class Sidecar: NSObject, URLSessionWebSocketDelegate {
         return FileManager.default.isExecutableFile(atPath: python) && FileManager.default.fileExists(atPath: script) ? (python, script) : nil
     }
 
+    // What the voice engine can't start without, in words for the user; nil when it has everything.
+    nonisolated static var missing: String? {
+        if envValue("ELEVENLABS_API_KEY") == nil { return "The voice engine needs an ElevenLabs key. Add it in Wingsuit's settings, or turn the voice engine off." }
+        if LLM.key == nil { return "I need your \(LLM.provider.title) key first. Add it in Wingsuit's settings." }
+        return nil
+    }
+    private var toldMissing = false
+
     private func launch() {
+        // Without its keys the engine quits at once, so wait for them rather than start it over and over.
+        if let why = Sidecar.missing {
+            if !toldMissing { log("sidecar: waiting. \(why)"); toldMissing = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, !self.stopping, self.process == nil else { return }
+                self.launch()
+            }
+            return
+        }
+        toldMissing = false
         let uv = Sidecar.uv
         let bundled = Sidecar.bundled
         guard bundled != nil || uv != nil else {

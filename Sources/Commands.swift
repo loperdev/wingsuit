@@ -506,7 +506,12 @@ enum Windows {
         guard !targets.isEmpty else { return q.isEmpty ? "I can't find a window to minimise." : "\(name) has no open window." }
         for w in targets { leaveFullScreen(w); AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanTrue) }
         // Some windows take a moment to report it; full-screen ones refuse.
-        for _ in 0..<10 { if targets.allSatisfy(minimised) { return "Minimised \(name)" }; usleep(50_000) }
+        for n in 0..<50 {
+            if targets.allSatisfy(minimised) { return "Minimised \(name)" }
+            // Just out of full screen, the first request can be ignored.
+            if n % 10 == 9 { for w in targets where !minimised(w) { AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanTrue) } }
+            usleep(50_000)
+        }
         return "That didn't work: \(name) wouldn't minimise."
     }
 

@@ -2543,7 +2543,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func sidecarHotkey() {
         let s = Sidecar.shared
         log("hotkey (voice engine): connected=\(s.connected) session=\(s.sessionOpen) playing=\(s.player.isPlaying)")
-        guard s.connected else { return say("The voice engine is still starting…") }
+        guard s.connected else { return say(Sidecar.missing ?? "The voice engine is still starting…") }
         if s.sessionOpen, s.player.isPlaying || orb.state == .working || brain.busy {
             s.interrupt()
             brain.cancel()

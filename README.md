@@ -89,7 +89,7 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 - **It works in the background where the app allows it,** so your pointer and front window stay yours. If a button won't respond that way, it borrows the mouse for a moment and puts it back.
 - **It reads paper too.** Scans and photos of documents are turned into text on your Mac, and only the words go to your model.
 - **It keeps quiet.** If you can see it happened, it doesn't tell you about it. Questions get a spoken answer. You can change this in Settings.
-- **It works on web pages** through a small Chrome helper that only talks to Wingsuit on your Mac.
+- **It works on web pages** through a small Chrome helper that only talks to Wingsuit on your Mac. Without the helper it reads the Chrome window and uses the mouse instead, which is slower.
 - **It remembers, if you let it:** your preferences, your routines, and tasks you've shown it how to do.
 
 ## Wingsuit and OpenAI Skydive compared

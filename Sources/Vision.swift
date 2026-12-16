@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import ScreenCaptureKit
+@preconcurrency import Vision
 
 // Claude's computer-use toolset (computer_toolset_20260801): it looks at screenshots of the main
 // display and asks for clicks, keys and scrolls at pixel coordinates. Screenshots are taken at the
@@ -83,6 +84,51 @@ final class Vision {
             throw NSError(domain: "Wingsuit", code: 3, userInfo: [NSLocalizedDescriptionKey: "Couldn't encode the screenshot."])
         }
         return jpeg.base64EncodedString()
+    }
+
+    // Text on the screen and the middle of each piece, in screenshot coordinates. Read on this Mac.
+    func words(in region: CGRect? = nil) async throws -> [(text: String, at: CGPoint, box: CGRect)] {
+        let (d, filter) = try await display()
+        let area = region ?? CGRect(x: 0, y: 0, width: d.width, height: d.height)
+        let config = SCStreamConfiguration()
+        config.showsCursor = false
+        config.sourceRect = area
+        config.width = Int(area.width * 2)
+        config.height = Int(area.height * 2)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let found: [(String, CGRect)] = await withCheckedContinuation { c in
+            Vision.reading.addOperation {
+                let r = VNRecognizeTextRequest()
+                r.recognitionLevel = .accurate
+                r.usesLanguageCorrection = false
+                try? VNImageRequestHandler(cgImage: image).perform([r])
+                c.resume(returning: (r.results ?? []).compactMap { o in o.topCandidates(1).first.map { ($0.string, o.boundingBox) } })
+            }
+        }
+        return found.map { text, b in
+            let box = CGRect(x: area.minX + b.minX * area.width, y: area.minY + (1 - b.maxY) * area.height, width: b.width * area.width, height: b.height * area.height)
+            return (text, CGPoint(x: box.midX, y: box.midY), box)
+        }
+    }
+    private static let reading: OperationQueue = { let q = OperationQueue(); q.maxConcurrentOperationCount = 1; return q }()
+
+    // The same for one app's front window only: nothing from the windows around it.
+    func words(of app: NSRunningApplication) async throws -> [(text: String, at: CGPoint, box: CGRect)] {
+        let (d, _) = try await display()
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let frames = list.filter { $0[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int ?? 1) == 0 }
+            .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+        guard let f = frames.first(where: { $0.width > 300 && $0.height > 200 }) else { return [] }
+        let r = f.offsetBy(dx: -origin.x, dy: -origin.y).intersection(CGRect(x: 0, y: 0, width: d.width, height: d.height))
+        guard !r.isNull, r.width > 100, r.height > 100 else { return [] }
+        return try await words(in: r)
+    }
+
+    // The word or label under a point, allowing for the button around it.
+    func word(at p: CGPoint) async -> String? {
+        let near = CGRect(x: max(0, p.x - 220), y: max(0, p.y - 40), width: 440, height: 80)
+        let hits = (try? await words(in: near)) ?? []
+        return hits.filter { $0.box.insetBy(dx: -24, dy: -12).contains(p) }.min { hypot($0.at.x - p.x, $0.at.y - p.y) < hypot($1.at.x - p.x, $1.at.y - p.y) }?.text
     }
 
     private func point(_ v: Any?) -> CGPoint? {

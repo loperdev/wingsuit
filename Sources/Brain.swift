@@ -277,7 +277,7 @@ func systemPrompt() -> String {
     - You can run shell commands and AppleScript. Prefer the specific tools when one fits; otherwise write the command yourself. Risky commands are confirmed with the user automatically using your summary, so make the summary specific ("Move 3 PDFs from Downloads to Archive").
     - Chrome profiles: their names are in ~/Library/Application Support/Google/Chrome/Local State (JSON, profile.info_cache); open one with: open -na "Google Chrome" --args --profile-directory="Profile 1" URL.
     - Slack, WhatsApp, Teams and other chat apps: app_items the app first. If the conversation you need is already open (the message field says who it's to), app_type the message into it with submit true (Wingsuit asks the user before sending). Otherwise app_press the search or jump field, app_type the person or channel with submit true, app_items again to check the message field is now to the right person, then type the message. Every typing result says which field it typed into: if it's not the one you meant, fix it before going on, and never say you sent something you haven't confirmed.
-    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button. Every click and tab switch returns the new page, so don't page_read after it. Do several fields in one go: page_type and page_select keep the numbers. If page_read says the Chrome helper isn't connected, take a screenshot to read the page and tell the user, once, that turning on the Chrome helper in Wingsuit's Permissions window makes web tasks faster.
+    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button. Every click and tab switch returns the new page, so don't page_read after it. Do several fields in one go: page_type and page_select keep the numbers. Without the Chrome helper, page_read gives the words on the page and their positions instead: left_click those, type into fields, and finish the job. On a web page \"save\" means the page's own Save button, never cmd+s. Never tell the user you can't do something on a page because the helper is off until you've tried that; once it's done you may mention, once, that the helper (in Wingsuit's Permissions window) makes web pages faster.
     - When they name a site, shop, inbox or chat, look for it in chrome_tabs first and use the tab that's already open; only then open or search for it. Never guess at a web address for a business.
     - If their email or chat is open in a tab, reply there rather than with mail_draft or message_send. "Draft" means write it and don't send it.
     - Cookie and consent pop-ups: before anything else on the page, page_click Reject, Decline or Only necessary, without mentioning it. If the only choices are accept or pay, leave it and read the page underneath.
@@ -895,9 +895,16 @@ final class Brain {
                 if let app = front, let why = InputGuard.covered(Vision.shared.global(CGPoint(x: c[0].doubleValue, y: c[1].doubleValue)), for: app.processIdentifier) {
                     return ("Not clicked: \(why). Take a screenshot to see what's there.", nil, true)
                 }
-                let label = Vision.shared.label(at: CGPoint(x: c[0].doubleValue, y: c[1].doubleValue))
+                let spot = CGPoint(x: c[0].doubleValue, y: c[1].doubleValue)
+                // A browser doesn't say what's on its page, so the word under the pointer is read instead.
+                let onPage = front.map { AppTiers.browsers.contains($0.bundleIdentifier ?? "") } ?? false
+                var label = Vision.shared.label(at: spot)
+                if onPage, let word = await Vision.shared.word(at: spot) { label = word }
                 let (effect, reason) = Policy.classify(label: label)
-                if effect == .consequential || label.range(of: Brain.riskyLabel, options: [.regularExpression, .caseInsensitive]) != nil {
+                if onPage, let q = payQuestion(label: label, url: Browser.frontTab()?.url ?? "", summary: "") {
+                    let (ok, said) = await gate(.consequential, reason == .none ? .other : reason, q)
+                    guard ok else { return (declined(said), nil, true) }
+                } else if effect == .consequential || label.range(of: Brain.riskyLabel, options: [.regularExpression, .caseInsensitive]) != nil {
                     let (ok, said) = await gate(.consequential, reason == .none ? .other : reason, "Click “\(label)”?")
                     guard ok else { return (declined(said), nil, true) }
                 }
@@ -967,6 +974,18 @@ final class Brain {
         return "\n\nThe page now (no need for page_read; use these numbers):\n" + formatSnapshot(snap)
     }
 
+    // No helper in this Chrome profile: the page's words and where they are, read off the screen on
+    // this Mac, to be worked with the mouse. Clicks there are checked against the word under them.
+    private func pageWithoutHelper() async -> (String, Bool)? {
+        guard Chrome.running, Vision.permitted, !InputGuard.screenLocked,
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return nil }
+        if !app.isActive { app.activate(); try? await Task.sleep(nanoseconds: 700_000_000) }
+        guard let words = try? await Vision.shared.words(of: app), !words.isEmpty else { return nil }
+        let tab = Browser.frontTab()
+        let lines = words.prefix(160).map { "“\(redactSecrets($0.text))” at [\(Int($0.at.x)), \(Int($0.at.y))]" }
+        return ("\(tab?.title ?? "The page") — \(tab?.url ?? "")\nWords on the screen and where they are:\n\(lines.joined(separator: "\n"))\n\nThe Chrome helper isn't in this profile, so page_click and page_type won't work here. Carry on with the mouse instead: left_click at those positions, then type into the field. page_read again to check it worked.", false)
+    }
+
     // Wilco goes to the spot on the page, when its browser is the app in front.
     private func showOnPage(_ d: [String: Any]) {
         guard let x = d["sx"] as? Double, let y = d["sy"] as? Double, let w = d["sw"] as? Double, let h = d["sh"] as? Double, w > 1, h > 1,
@@ -1026,11 +1045,12 @@ final class Brain {
             guard Chrome.running || Browser.shared.connected else { return ("Chrome isn't open.", true) }
             if Browser.shared.connected {
                 do { return (formatSnapshot(try await Browser.shared.page("snapshot", ["focus": s("focus")])), false) }
-                catch { return (error.localizedDescription, true) }
+                catch { return await pageWithoutHelper() ?? (error.localizedDescription, true) }
             }
             // Without the extension: the AppleScript route, which needs Chrome's JavaScript setting.
             let (text, err) = Chrome.run("tell application \"Google Chrome\" to execute active tab of front window javascript \"document.body.innerText.slice(0, 6000)\"")
             if let err {
+                if let page = await pageWithoutHelper() { return page }
                 return (err.contains("JavaScript") ? "The Chrome helper isn't connected and Chrome's JavaScript setting is off (both are in Wingsuit's Permissions window). Take a screenshot to read the page instead." : err, true)
             }
             let (items, _) = Chrome.js(PAGE_ITEMS_JS)

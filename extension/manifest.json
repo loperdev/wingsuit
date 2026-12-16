@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Wingsuit for Chrome",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Lets Wingsuit, the voice assistant on this Mac, read and act on your tabs. It talks only to Wingsuit on this computer.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq5jRK4VwZo6rby0tVs7nomA6Lxsk8IKPu3fsi86XjGD/Gc2J65XtmKDg+Xmk0Jm6ipWIKrqu/XUmisjmY8lq1z5Khcrsq23K31WKPiCs5lfR8dCfkwHM/R/+KjaQRJW1Dofq3kTj3IB+4J3hYpHiZBKyCK0hCNBuimo1MJxpzAazyGvAXn/2wi6wwtQ2RV43LzMibt8ExWMcJDMzoj6U9DLN8w9A3ktjZvRMYldwqDqO0gnrIYDYRgyDtVyDXNiFecnFpgurlZ4uvYtI8PMEUisamIjJjxPh2TFmuUMFhOCFUXhWUMa+6Ip84RAObYaJS2WQELFT2xu6b33DVsrLWQIDAQAB",
   "permissions": ["tabs", "scripting", "storage", "alarms"],
