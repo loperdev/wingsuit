@@ -42,6 +42,9 @@ if args.count == 4, args[1] == "--george" {
     RunLoop.main.run()
 }
 
+// `Wingsuit --mcp` lets another AI tool ask the running app to do things (see Agents).
+if args.count == 2, args[1] == "--mcp" { Agents.serve() }
+
 // `Wingsuit --read path` prints what reading a file or folder finds.
 if args.count == 3, args[1] == "--read" {
     Task { print(await Files.read(args[2]).0); exit(0) }
@@ -51,6 +54,19 @@ if args.count == 3, args[1] == "--read" {
 // `Wingsuit --voice` tries the chosen ElevenLabs voice and says what would be used.
 if args.count >= 2, args[1] == "--voice" {
     Task { @MainActor in print(await Voices.settle().said, "· Mac voice:", Voices.mac()?.name ?? "none"); exit(0) }
+    RunLoop.main.run()
+}
+
+// `Wingsuit --film script.json out.mp4` makes a film from a script.
+if args.count == 4, args[1] == "--film" {
+    Task { @MainActor in
+        do {
+            let t0 = Date(), f = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: args[2]))) as? [String: Any] ?? [:]
+            let (url, notes) = try await Film.make(f, name: f["name"] as? String ?? "film", to: URL(fileURLWithPath: args[3]))
+            print(url.path, String(format: "%.0f seconds of film in %.0fs", Film.seconds(f), Date().timeIntervalSince(t0)), notes.joined(separator: " "))
+            exit(0)
+        } catch { print((error as? Film.Problem)?.text ?? "\(error)"); exit(1) }
+    }
     RunLoop.main.run()
 }
 
@@ -131,7 +147,12 @@ if args.count >= 3, args[1] == "--think" {
         }
         var queue = Array(args.dropFirst(2))
         @MainActor func next() {
-            guard !queue.isEmpty else { exit(0) }
+            guard !queue.isEmpty else {
+                // A film carries on after the reply: wait for it, or it would be lost.
+                guard Film.busy else { exit(0) }
+                Task { @MainActor in while Film.busy { try? await Task.sleep(nanoseconds: 500_000_000) }; print("FILM:", Film.status); exit(0) }
+                return
+            }
             var text = queue.removeFirst()
             let followUp = text.hasPrefix("~")
             if followUp { text.removeFirst() }
@@ -143,7 +164,7 @@ if args.count >= 3, args[1] == "--think" {
             }
         }
         next()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { if !Film.busy { exit(1) } }
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.run()
     }
@@ -154,7 +175,8 @@ if args.count >= 3, args[1] == "--think" {
 // with the app's own permissions. WINGSUIT_ASK=yes approves any question; the default declines.
 // Accessibility is granted to Wingsuit as an app, not to a terminal's child process, so launch it as
 // `open -n -W --env WINGSUIT_TOOL_OUT=/path Wingsuit.app --args --tool …` and read the results there.
-if args.count >= 4, args[1] == "--tool" {
+// `--tool -` takes them one per line from stdin instead ({"name": …, "input": …}) and answers each with a line of JSON.
+if args.count >= 3, args[1] == "--tool" {
     MainActor.assumeIsolated {
         let outPath = ProcessInfo.processInfo.environment["WINGSUIT_TOOL_OUT"]
         func emit(_ s: String) {
@@ -172,7 +194,21 @@ if args.count >= 4, args[1] == "--tool" {
             return a
         }
         var rest = Array(args.dropFirst(2))
+        let lines = rest == ["-"]
         Task { @MainActor in
+            while lines, let line = await Task.detached(operation: { readLine() }).value {
+                guard let call = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], let name = call["name"] as? String else { continue }
+                let input = call["input"] as? [String: Any] ?? [:]
+                var out: [String: Any]
+                if Sidecar.computerMembers.contains(name) {
+                    let r = await brain.executeComputer(name, input)
+                    out = ["text": r.text ?? "", "image": r.image ?? "", "error": r.isError]
+                } else {
+                    let r = await brain.execute(name, input)
+                    out = ["text": r.0, "error": r.1]
+                }
+                if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) { print("RESULT " + s); fflush(stdout) }
+            }
             while rest.count >= 2 {
                 let name = rest.removeFirst()
                 let json = rest.removeFirst()
@@ -183,7 +219,7 @@ if args.count >= 4, args[1] == "--tool" {
             }
             exit(0)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (lines ? 900 : 120)) { exit(1) }
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.run()
     }
@@ -1167,7 +1203,7 @@ final class OrbView: NSView {
     var badge = "none" { didSet { if badge != oldValue { eval("setBadge('\(badge)')") } } }
     // Costume: none | hood | armour. Gaze: -1…1 in x and y (y down), where the character looks.
     // Armour means Wingsuit has the screen, and the screen's edge glows to say so.
-    var mode = "none" { didSet { if mode != oldValue { eval("setMode('\(mode)')"); Glow.shared.set(mode == "armour") } } }
+    var mode = "none" { didSet { if mode != oldValue { eval("setMode('\(mode)')"); Glow.shared.set(mode == "armour"); WingCursor.real.hold(mode == "armour") } } }
     var gaze = CGPoint.zero { didSet { if gaze != oldValue { eval(String(format: "setGaze(%.2f, %.2f)", gaze.x, gaze.y)) } } }
     // The mouse, relative to the character, in units of about 500 px: it looks wherever the cursor goes.
     var cursor = CGPoint.zero { didSet { if cursor != oldValue { eval(String(format: "setCursor(%.2f, %.2f)", cursor.x, cursor.y)) } } }
@@ -1802,6 +1838,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The character dresses for the job and looks at the app it is working in.
         AppControl.shared.onPress = { [weak self] r in self?.fly(to: r) }
         brain.onMode = { [weak self] m in self?.orb.mode = m }
+        brain.onGuide = { [weak self] words in
+            self?.say(words, sticky: true)
+            guard Replies.mode != .never else { return }
+            if Sidecar.enabled { Sidecar.shared.send(["type": "say", "text": words]) } else { self?.speak(words) {} }
+        }
         brain.onGaze = { [weak self] point in
             guard let self else { return }
             guard let p = point, let screen = self.orbPanel.screen ?? NSScreen.main else { return self.orb.gaze = .zero }
@@ -1828,6 +1869,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "wakeWord": self.listener.wakeWordOn = d.bool(forKey: "wakeWordOn")
             case "conversing": self.conversing = d.object(forKey: "conversing") as? Bool ?? true
             case "voiceReplies": Sidecar.shared.sendMute()
+            case "agentsMayAsk": if Agents.on { self.openToAgents() } else { Agents.shut() }
             case "claudeOnly": self.claudeOnly = d.bool(forKey: "claudeOnly")
             case "cloud": self.listener.useCloud = d.object(forKey: "cloudEars") as? Bool ?? true
             case "voiceProcessing":
@@ -1973,6 +2015,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         Routines.shared.start()
+        openToAgents()
 
         // The overnight knowledge run waits for a quiet moment; a card the user approves runs
         // like a request they'd just made.
@@ -2019,6 +2062,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 else if text == "▷ demo" { self?.runDemo() }
                 else if text.hasPrefix("♪ ") { self?.speak(String(text.dropFirst(2))) {} }
                 else if text.hasPrefix("▶ ") { Sidecar.shared.inject(URL(fileURLWithPath: String(text.dropFirst(2)))) }
+                // "✎ words": typed instead of spoken, through the voice engine.
+                else if text.hasPrefix("✎ ") { Sidecar.shared.userText(String(text.dropFirst(2))) }
                 else if text == "☎︎ start" { Task { log("call notes: \(await CallNotes.shared.start())") } }
                 else if text == "☎︎ stop" { Task { log("call notes: \(await CallNotes.shared.stop())") } }
                 // "◎ setOrb('listening',0.6,0,false)" runs JavaScript in the character; "◎snap /path.png" saves a picture of it.
@@ -2418,6 +2463,57 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // Claude Code and friends, asking through `Wingsuit --mcp`. One job at a time, in plain sight.
+    func openToAgents() {
+        Agents.open { [weak self] request in
+            await withCheckedContinuation { c in
+                Task { @MainActor in
+                    guard let self else { return c.resume(returning: "Wingsuit is shutting down.") }
+                    self.agentAsks(request) { c.resume(returning: $0) }
+                }
+            }
+        }
+    }
+    private func agentAsks(_ request: [String: Any], _ done: @escaping (String) -> Void) {
+        if request["stop"] != nil {
+            guard agentJob != nil else { return done("Nothing of yours is running.") }
+            brain.cancel()
+            agentDone("Stopped, as you asked.")
+            return done("Stopped.")
+        }
+        if request["status"] != nil { return done(agentJob.map { "Working on: \($0)" } ?? (agentLast.isEmpty ? "Free. Nothing done for you yet." : "Free. Last job: \(agentLast)")) }
+        guard let task = request["do"] as? String else { return done("Nothing asked.") }
+        let who = request["from"] as? String ?? "an AI tool"
+        guard !InputGuard.screenLocked else { return done("The Mac is locked, so Wilco can't work on it. Try again when the user is back.") }
+        guard !brain.busy, agentJob == nil, confirmWaiter == nil, !jobRunning, !(Sidecar.enabled && Sidecar.shared.sessionOpen) else { return done("Wilco is busy with the user just now. Try again in a minute.") }
+        agentJob = String(task.prefix(200))
+        agentAnswer = done
+        orb.state = .working
+        AppUI.shared.heard("\(who): \(task)")
+        say("\(who) asked: \(task.prefix(80))", sticky: true)
+        commandLog("asked by \(who): \(task.prefix(200))")
+        // Their side gives up after a few minutes; the job carries on, and status says how it went.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 240) { [weak self] in
+            guard let self, self.agentJob == String(task.prefix(200)), let a = self.agentAnswer else { return }
+            self.agentAnswer = nil
+            a("Still working on it. Ask wingsuit_status in a minute.")
+        }
+        brain.handle(Agents.prompt(task, from: who), guest: true) { [weak self] reply in
+            AppUI.shared.said(reply)
+            self?.say(reply.components(separatedBy: "\n---").first ?? reply)
+            self?.agentDone(redactSecrets(reply))
+        }
+    }
+    private func agentDone(_ reply: String) {
+        guard agentJob != nil else { return }
+        agentJob = nil
+        agentLast = reply
+        orb.state = .idle
+        markDone()
+        agentAnswer?(reply)
+        agentAnswer = nil
+    }
+
     // One overnight card the user said yes to, in the window or by voice.
     func runCard(_ card: Knowledge.Card) {
         let prompt = Knowledge.prompt(for: card)
@@ -2448,6 +2544,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     var demoing = false
+    private var agentJob: String?
+    private var agentLast = ""
+    private var agentAnswer: ((String) -> Void)?
     private var popPanel: Panel?
     private var popAnswer: ((String) -> Void)?
 
@@ -2627,7 +2726,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.say(text, sticky: true)
             AppUI.shared.step(text)
         }
-        s.onCancel = { [weak self] in self?.popAnswer?(""); self?.brain.cancel() }
+        s.onCancel = { [weak self] in self?.popAnswer?(""); self?.brain.cancel(); Guide.stop() }
         s.context = { snapshot() }
         s.onTranscript = { [weak self] text, final in
             self?.say(text, sticky: true)
@@ -2672,16 +2771,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Session over: fold anything lasting into what Wingsuit knows about the user.
             Memory.shared.distil(since: s.lastOpenAt)
         }
+        Memory.shared.onLearnt = { [weak self] news in
+            self?.say(news)
+            AppUI.shared.note(news)
+        }
         s.onConnected = { [weak self] on in
             self?.say(on ? "Voice engine ready" : "Voice engine disconnected, reconnecting…")
             AppUI.shared.engineConnected = on
         }
         let system = systemPrompt() + """
 
-            - Every word you write is spoken aloud the moment it's written: never write thoughts, plans, notes to yourself or what you're about to do. Use tools silently, then say the outcome.
+            - Every word you write is spoken aloud: never write thoughts, plans, notes to yourself or what you're about to do. The app says "On it" by itself when a job takes a while. Use tools without a word, then say the outcome in one or two sentences: no lists, no markdown.
             - Never ask for permission or an OK, and never mention needing one. When a step needs it, the tool shows the user a pop-up and waits for the answer by itself. Call the tool; if the result says they said no, don't do it.
             - Never announce an action or say that one needs an OK: call the tool in the same turn. Words alone do nothing, and the user is left waiting. Only a tool result can say an OK is needed.
-            - What's on screen right now is in this prompt under [Context now].
+            - What's on screen right now is in this prompt under [Context now]. A result that says the user spoke while a step ran means it was done: never tell them it was cancelled.
+            - If they speak while you're part-way through a job and it isn't "stop" or a new job, take in what they said and finish the rest.
             - The microphone also picks up other people and the television. Act on the part meant for you and say nothing about the rest: never remark on garbled or unrelated words.
             - When the user asks for something to be done (open, close, play, switch, minimise) and one call finishes it, set last: true on that call: they can see it happen, so nothing is said and your turn ends there. With several steps, set it only on the final one. Never set it when they asked a question, when you still need to read the result, or when they need to know something.
             """

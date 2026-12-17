@@ -7,7 +7,6 @@ import ApplicationServices
 @MainActor
 final class Teach {
     static let shared = Teach()
-    static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Wingsuit/skills")
 
     private(set) var name: String?
     private var steps: [String] = []
@@ -164,40 +163,10 @@ final class Teach {
         let written = await askClaude(system: """
         You turn a recorded demonstration on a Mac into a skill an assistant can repeat later with its own tools (reading an app's buttons and fields, pressing, typing, menu commands, reading web pages). Write markdown: a one-line "When to use:" then "Steps:" as a numbered list. Each step names the app, the control (button, field, menu item) and what to type or choose; generalise one-off values ("the client's name") and keep fixed ones (a specific site, menu path, checkbox). Merge the small motions of one action into one step; drop stray clicks and typos. Never include passwords. Under 220 words.
         """, user: "Skill name: \(skill)\nRecorded over \(minutes) min:\n\(transcript)", maxTokens: 700) ?? "When to use: \(skill).\nSteps:\n\(transcript)"
-        try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
-        let slug = Self.slug(skill)
-        let text = "---\nname: \(skill)\ntaught: \(ISO8601DateFormatter().string(from: Date()))\nsteps_recorded: \(recorded.count)\n---\n\n# \(skill)\n\n\(written.trimmingCharacters(in: .whitespacesAndNewlines))\n"
-        try? text.write(to: Self.dir.appendingPathComponent("\(slug).md"), atomically: true, encoding: .utf8)
+        _ = Skills.save(skill, when: "The user asks to \(skill). Learnt by watching them do it.", written)
         Memory.shared.record("taught", "\(skill) (\(recorded.count) steps)")
         commandLog("teach saved: \(skill) (\(recorded.count) steps)")
         onStatus("")
         return "Learnt “\(skill)” from \(recorded.count) recorded steps. Summary:\n\(written.prefix(600))"
-    }
-
-    static func slug(_ s: String) -> String {
-        s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
-    }
-    static func list() -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "md" }
-            .compactMap { url in (try? String(contentsOf: url, encoding: .utf8))?.components(separatedBy: "\n").first { $0.hasPrefix("name: ") }?.dropFirst(6).trimmingCharacters(in: .whitespaces) }
-            .sorted()
-    }
-    static func read(_ name: String) -> String? {
-        let want = slug(name)
-        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        let hit = urls.first { $0.deletingPathExtension().lastPathComponent == want }
-            ?? urls.first { $0.deletingPathExtension().lastPathComponent.contains(want) || want.contains($0.deletingPathExtension().lastPathComponent) }
-        return hit.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-    }
-    static func forget(_ name: String) -> Bool {
-        let want = slug(name)
-        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        guard let hit = urls.first(where: { $0.deletingPathExtension().lastPathComponent == want }) else { return false }
-        return (try? FileManager.default.removeItem(at: hit)) != nil
-    }
-    static func summaryLine() -> String {
-        let names = list()
-        return names.isEmpty ? "" : "Taught skills (read one with teach read before doing it): \(names.joined(separator: "; "))"
     }
 }

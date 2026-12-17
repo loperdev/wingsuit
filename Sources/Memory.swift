@@ -287,6 +287,20 @@ final class Memory {
         return "Forgotten."
     }
 
+    var onLearnt: (String) -> Void = { _ in }
+
+    // The one new thing worth telling the user, in words to them. A reworded line isn't news.
+    nonisolated static func news(from old: String, to new: String) -> String? {
+        func words(_ s: Substring) -> Set<String> { Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 3 }) }
+        let had = old.split(separator: "\n").map(words)
+        let fresh = new.split(separator: "\n").filter { l in
+            let w = words(l)
+            return w.count >= 2 && !had.contains { !$0.isEmpty && Double($0.intersection(w).count) >= Double(min(w.count, $0.count)) * 0.6 }
+        }
+        guard let first = fresh.first else { return nil }
+        return "Noted: " + first.trimmingCharacters(in: CharacterSet(charactersIn: "- ")) + (fresh.count > 1 ? " (and \(fresh.count - 1) more, in Settings under Memory)" : "")
+    }
+
     // After a session: fold what was learnt into the profile. Runs in the background.
     func distil(since: Date) {
         let events = recent(from: since, to: Date(), limit: 120, kinds: ["heard", "said", "tool", "receipt"])
@@ -307,6 +321,7 @@ final class Memory {
                 let text = lines.joined(separator: "\n")
                 if text != current {
                     self.writeProfile(text)
+                    if let news = Memory.news(from: current, to: text) { self.onLearnt(news) }
                     log("profile: updated (\(lines.count) lines)")
                 }
             }

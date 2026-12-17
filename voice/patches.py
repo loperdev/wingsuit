@@ -26,6 +26,27 @@ COMPUTER_MEMBERS = {
     "scroll", "wait", "cursor_position",
 }
 
+# What to tell Claude about a step the user talked over. Pipecat writes "CANCELLED", but the app has
+# usually carried it out already, and Claude then swears that nothing happened.
+TALKED_OVER = (
+    "The user spoke while this step was running, so its result hadn't come back yet. It has probably been "
+    "done: look before saying anything about it, and never say it was cancelled or didn't happen."
+)
+# Results that arrived after the user cut in, by tool_call id.
+late: dict[str, str] = {}
+
+
+def settle_late(context, call_id: str, content, is_error: bool = False):
+    """The app's answer for a talked-over step: put it where the placeholder is, or keep it for then."""
+    text = content if isinstance(content, str) else "Done; look again to see it."
+    text = ("Didn't work: " if is_error else "Done while the user was speaking. ") + text
+    late[call_id] = text
+    for message in context.get_messages():
+        if isinstance(message, dict) and message.get("role") == "tool" and message.get("tool_call_id") == call_id:
+            if message.get("content") in ("CANCELLED", TALKED_OVER):
+                message["content"] = text
+
+
 # tool_call ids that belong to the computer toolset (recorded when the call is dispatched).
 computer_ids: set[str] = set()
 
@@ -73,6 +94,16 @@ def apply():
     Adapter._from_standard_message = _from_standard_message
 
     llm_response_universal.json = _JSONKeepingBlocks()
+
+    Aggregator = llm_response_universal.LLMAssistantAggregator
+    orig_update = Aggregator._update_function_call_result
+
+    def _update_function_call_result(self, function_name, tool_call_id, result):
+        if result == "CANCELLED":
+            result = late.get(tool_call_id, TALKED_OVER)
+        orig_update(self, function_name, tool_call_id, result)
+
+    Aggregator._update_function_call_result = _update_function_call_result
 
 
 def prune_screenshots(context, keep: int = 2):

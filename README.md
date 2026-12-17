@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/wingsuit-icon.png" width="112" alt="The Wingsuit app icon: a black pointer with green wings, on green"></p>
+
 <h1 align="center">Wingsuit: open-source voice control for your Mac</h1>
 
 <p align="center"><b>Don't just fall. Fly.</b><br>
@@ -75,7 +77,9 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 | **Presentations** | "Make me a pitch for a dog walking business, and present it" | Yes |
 | **Jobs inside an app** | "In Calculator, work out 915 minus 78, then divide by 9" · "In Chess, play the Queen's Gambit" | Yes |
 | **On the web** | "Move my design crit to tomorrow, email Priya to say so, and find the cheapest flight to Lisbon on Friday" | Yes |
+| **Google Sheets and Docs** | "Add 20% VAT to this invoice" · "Write up these notes as a Google Doc" · "Summarise this doc" | Yes |
 | **Writing** | "Draft an email to Sam saying I'm running late" (you press send) | Yes |
+| **Short videos** *(new, still basic; music needs the voice engine)* | "Make me a 20-second video for my dog walking business, for TikTok" | Yes |
 | **Questions** | "What's 15 percent of 80?" · "Summarise this page" | Yes |
 | **Your own routines** | "Every weekday at 8, tell me what's on today" · "Watch how I do this" | Yes |
 
@@ -87,6 +91,8 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 - **Longer jobs get a "Wilco".** Wingsuit reads the app's real buttons and fields through macOS Accessibility, plans several presses at a time, and checks what's on screen before it says it's done.
 - **You can follow along.** When the app is in front, Wilco flies to whatever he's pressing.
 - **It works in the background where the app allows it,** so your pointer and front window stay yours. If a button won't respond that way, it borrows the mouse for a moment and puts it back.
+- **You can take it back.** "Undo that" reverses the last job where it can: files, notes, reminders and more. A sent message can't be unsent.
+- **You can see who has the mouse.** Your pointer grows wings while Wingsuit is using it, and folds back when it's yours. There's a switch for it in Settings.
 - **It reads paper too.** Scans and photos of documents are turned into text on your Mac, and only the words go to your model.
 - **It keeps quiet.** If you can see it happened, it doesn't tell you about it. Questions get a spoken answer. You can change this in Settings.
 - **It works on web pages** through a small Chrome helper that only talks to Wingsuit on your Mac. Without the helper it reads the Chrome window and uses the mouse instead, which is slower.
@@ -107,7 +113,7 @@ Then **hold ⌃⌥Space, talk, and let go.** Good first tries:
 | Before it sends or deletes something | Waits for your yes (you can relax this for sending) | Asks for review and pauses a few seconds |
 | A companion on screen | ✅ Wilco, in ten colours, or none | A bar at the top of the screen |
 | Try it with no key | ✅ A demo, and everyday commands | ❌ |
-| Other AI tools can drive it (MCP) | ❌ not yet | Not mentioned |
+| Other AI tools can drive it (MCP) | ✅ off until you turn it on | Not mentioned |
 | Ready-made download | ✅ | ✅ in the ChatGPT app |
 | Needs | macOS 26, Apple silicon | macOS 26 |
 
@@ -148,6 +154,10 @@ Every run put the right result on screen. DeepSeek kept going afterwards in the 
 | **ElevenLabs** | Your key | The quickest to answer, and with `uv` installed you can interrupt it. Their free plan is for personal use, and Wingsuit picks a voice it covers. |
 
 George is the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) model, run on your Mac by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Listening uses Apple's speech recognition on your Mac unless you add an ElevenLabs key.
+
+## Let Claude Code, Codex or Cursor use your Mac
+
+Turn on **Settings → General → Let other AI tools ask Wilco**, press **Copy for Claude Code**, and paste it into a terminal. They can then give Wilco a job and read the answer. It's off by default, only works for programs on your Mac, and you're still asked before anything is sent, paid or deleted.
 
 ## Safety
 
@@ -190,7 +200,6 @@ Wilco comes in ten colours. If you'd rather have no character at all, choose tha
 ## Still to come
 
 - A practice mode that shows what it would do without doing it
-- Control from other AI tools (MCP)
 - Faster checking at the end of a job
 - The iPhone app
 

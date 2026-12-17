@@ -15,15 +15,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.3</string>
+	<string>0.1.4</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Wingsuit switches, opens and closes Chrome tabs when you ask it to.</string>
+	<string>Wingsuit works in your other apps when you ask it to, such as opening a Chrome tab or adding a reminder.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Wingsuit reads your calendar overnight so it knows what's coming up. It stays on this Mac.</string>
 	<key>NSContactsUsageDescription</key>

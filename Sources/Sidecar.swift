@@ -375,7 +375,8 @@ final class Sidecar: NSObject, URLSessionWebSocketDelegate {
                 guard let self else { return }
                 if Sidecar.computerMembers.contains(name) {
                     let r = await self.executeComputer(name, input)
-                    var msg: [String: Any] = ["type": "tool_result", "id": id, "is_error": r.isError]
+                    // A click that came back with the page as it is now has been checked.
+                    var msg: [String: Any] = ["type": "tool_result", "id": id, "is_error": r.isError, "seen": r.text?.contains("Words on the screen") == true]
                     if let image = r.image {
                         msg["content"] = [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image]]]
                     } else {
@@ -393,7 +394,7 @@ final class Sidecar: NSObject, URLSessionWebSocketDelegate {
                     return
                 }
                 let last = input["last"] as? Bool == true && Replies.silent.contains(name)
-                let (out, isError) = await self.execute(name, input.filter { $0.key != "last" })
+                let (out, isError) = await self.execute(name, last && Replies.quiet ? input : input.filter { $0.key != "last" })
                 let quiet = last && !isError && Replies.quiet && !Replies.needsWords(out)
                 if quiet { self.onQuiet("") }
                 self.send(["type": "tool_result", "id": id, "content": out, "is_error": isError, "quiet": quiet])
@@ -466,7 +467,8 @@ final class Sidecar: NSObject, URLSessionWebSocketDelegate {
     // Words that arrived as text (the phone page): they join the conversation as the user's turn.
     func userText(_ text: String, mic: Bool = false) {
         guard connected else { return }
-        if !sessionOpen { openSession(mic: mic) }
+        // Speaking refreshes what Claude knows of the screen; typing has to as well.
+        if sessionOpen { send(["type": "context", "text": context()]) } else { openSession(mic: mic) }
         lastOpenAt = Date()
         // It counts as heard: a pending question takes it as the answer, like spoken words.
         transcripts.append((Date(), text))

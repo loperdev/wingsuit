@@ -46,7 +46,7 @@ private func match(_ s: String, _ pattern: String) -> String? {
 // "Can you open, open Chrome please" → "open chrome": the politeness and stutters of speech.
 private func plain(_ s: String) -> String {
     var t = s.replacingOccurrences(of: "\\b(\\w+)(?: \\1\\b)+", with: "$1", options: .regularExpression)
-    let lead = "^(?:(?:hey |hi )?(?:wilco|wingsuit)|please|can you|could you|would you|will you|can we|i want you to|i need you to|just|okay|ok|now|and|then|um|uh|so|quickly) "
+    let lead = "^(?:(?:hey |hi )?(?:wilco|wingsuit)|please|can you|could you|would you|will you|can we|i want you to|i need you to|just|okay|ok|now|and|then|um|uh|so|quickly|great|perfect|cool|alright|all right|right|yes|yeah|yep|mate) "
     let tail = " (?:please|for me|now|thanks|thank you|real quick|quickly|wilco|wingsuit)$"
     while let r = t.range(of: lead, options: .regularExpression) { t.removeSubrange(r) }
     while let r = t.range(of: tail, options: .regularExpression) { t.removeSubrange(r) }
@@ -81,6 +81,9 @@ func reflex(_ cmd: Command) -> Bool {
     }
 }
 
+// "a new tab and open Wikipedia": more than one thing, so not a search for all of it.
+private func several(_ q: String) -> Bool { q.range(of: "\\b(and|then)\\b", options: .regularExpression) != nil }
+
 private func parseOne(_ original: String, _ s: String) -> Command {
 
     // "type …" keeps the spoken text as recognised (capitals, punctuation), minus the leading verb.
@@ -101,7 +104,7 @@ private func parseOne(_ original: String, _ s: String) -> Command {
     if match(s, "^(?:go to |switch to |show |open )?(?:the )?next tab$") != nil { return .nextTab }
     if match(s, "^(?:go to |switch to |show |open )?(?:the )?(?:previous|prev|last) tab$") != nil { return .previousTab }
     if match(s, "^close (?:this |the |that )?tab$") != nil { return .closeTab }
-    if let q = match(s, "^(?:open )?(?:a )?new tab(?: for| with| to)? ?(.*)$") { return .newTab(q) }
+    if let q = match(s, "^(?:open )?(?:a )?new tab(?: for| with| to)? ?(.*)$") { return several(q) ? .unknown(original) : .newTab(q) }
     // Google's own addresses for a blank file, and the sites people name like apps.
     if let q = match(s, "^(?:open|create|make|start) (?:up )?(?:a |an )?(?:new |blank |empty )+(?:google )?(sheet|spreadsheet|doc|document|slides?|presentation|form)(?: in (?:google )?chrome)?$"), s.contains("google") {
         return .newTab(q.hasPrefix("s") && !q.hasPrefix("slide") ? "https://sheets.new" : q.hasPrefix("doc") ? "https://docs.new" : q == "form" ? "https://forms.new" : "https://slides.new")
@@ -110,9 +113,9 @@ private func parseOne(_ original: String, _ s: String) -> Command {
         let site = ["sheet": "https://sheets.google.com", "doc": "https://docs.google.com", "drive": "https://drive.google.com", "calendar": "https://calendar.google.com", "slide": "https://slides.google.com", "gmail": "https://mail.google.com", "youtube": "https://www.youtube.com"].first { q.contains($0.key) }?.value
         if let site { return .newTab(site) }
     }
-    if let q = match(s, "^open (.+) in (?:a )?new tab$") { return .newTab(q) }
+    if let q = match(s, "^open (.+) in (?:a )?new tab$") { return several(q) ? .unknown(original) : .newTab(q) }
     if let q = match(s, "^google (?:for )?(.+)$") { return .newTab("search:" + q) }
-    if let q = match(s, "^(?:go to |switch to |show |open |back to )?(?:the |my )?(.+?) tab$") { return .tab(q) }
+    if let q = match(s, "^(?:go to |switch to |show |open |back to )?(?:the |my )?(.+?) tab$"), q.split(separator: " ").count <= 4, q.range(of: "^(look|find|check|read|tell|close|copy|what|which|is|in)\\b", options: .regularExpression) == nil { return .tab(q) }
 
     if match(s, "^(?:come here|come to me|come over here|come closer|follow me|come to the mouse)$") != nil { return .moveOrb("cursor") }
     if let q = match(s, "^(?:go|move|jump|fly|hop)(?: over)? to (?:the )?(top left|top right|bottom left|bottom right)(?: corner)?(?: of the screen)?$") { return .moveOrb(q) }
@@ -270,6 +273,18 @@ enum Chrome {
 
     private static func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
 
+    // macOS doesn't say which app it refused, so name every app the script talks to.
+    static func notAllowed(_ source: String) -> String {
+        let re = try! NSRegularExpression(pattern: "\\bapplication\\s+\"([^\"]+)\"", options: .caseInsensitive)
+        var apps: [String] = []
+        for m in re.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            let name = String(source[Range(m.range(at: 1), in: source)!])
+            if !apps.contains(name) { apps.append(name) }
+        }
+        let who = apps.isEmpty ? "that app" : apps.joined(separator: " and ")
+        return "Allow Wingsuit to control \(who) in System Settings › Privacy & Security › Automation."
+    }
+
     static func run(_ source: String) -> (String?, String?) {
         if helperOnly, source.contains("Google Chrome") { return (nil, "Chrome isn't used in this mode.") }
         var error: NSDictionary?
@@ -277,7 +292,7 @@ enum Chrome {
         if let error {
             let msg = error[NSAppleScript.errorMessage] as? String ?? "AppleScript failed"
             let code = error[NSAppleScript.errorNumber] as? Int ?? 0
-            return (nil, code == -1743 ? "Allow Wingsuit to control Chrome in System Settings › Privacy & Security › Automation." : msg)
+            return (nil, code == -1743 ? notAllowed(source) : msg)
         }
         return (out?.stringValue ?? "", nil)
     }
@@ -320,15 +335,32 @@ enum Chrome {
         return (out, err)
     }
 
-    static func waitForLoad(timeout: TimeInterval = 8) async {
-        let until = Date().addingTimeInterval(timeout)
+    // Clears a selection on the page without clicking anything on it.
+    static func letGo() {
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.google.Chrome" else { return }
+        _ = Keyboard.shortcut("left")
+    }
+
+    // Until the page has loaded, or can be read: shops go on loading adverts long after that.
+    // `from` is the title of the page being left, so its words aren't taken for the new one's.
+    @MainActor static func waitForLoad(timeout: TimeInterval = 8, from: String? = nil) async {
+        let start = Date()
         try? await Task.sleep(nanoseconds: 400_000_000)
-        while Date() < until {
-            let (out, _) = run("tell application \"Google Chrome\" to return loading of active tab of front window")
-            if out != "true" { break }
+        while Date().timeIntervalSince(start) < timeout {
+            let (out, _) = run("tell application \"Google Chrome\" to return ((loading of active tab of front window) as text) & (title of active tab of front window)")
+            guard let out, out.hasPrefix("true") else { break }
+            let title = String(out.dropFirst(4))
+            if let from, Date().timeIntervalSince(start) > 1.2, arrived(title, from: from), Vision.permitted,
+               let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first,
+               let words = try? await Vision.shared.words(of: app), words.count >= 25 { return }
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
-        try? await Task.sleep(nanoseconds: 700_000_000)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+    }
+
+    // A tab on its way somewhere is called by its address, "Untitled", or still by the old page's name.
+    nonisolated static func arrived(_ title: String, from: String) -> Bool {
+        !title.isEmpty && title != from && title != "Untitled" && title != "New Tab" && title.contains(" ") || title.range(of: "^[^/ ]+\\.[a-z.]+$", options: [.regularExpression, .caseInsensitive]) != nil && title != from
     }
 
     static func step(_ delta: Int) -> String {

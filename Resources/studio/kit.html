@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><style>
+@font-face{font-family:In;src:url(inter.ttf);font-weight:100 900}
+*{box-sizing:border-box;margin:0}body{overflow:hidden;font-family:In;-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--ink)}
+#stage{position:absolute;left:0;top:0;overflow:hidden;background:var(--bg)}#glow{position:absolute;inset:-200px}
+#stage>.e,.a{position:absolute;left:0;top:0}.e{display:none;transform-origin:0 0}canvas{position:absolute;left:0;top:0}
+.win{overflow:hidden;background:var(--card)}.win>div{position:absolute;left:0;top:0}
+.hl{white-space:nowrap;font-weight:600;letter-spacing:-.045em;line-height:1.08}.hl b{position:absolute;font-weight:600;will-change:transform}.hl i{font-style:normal}.hl u{text-decoration:none;position:absolute;left:0;top:0;padding:0 .06em .22em 0;background:var(--grad);-webkit-background-clip:text;color:transparent}
+.float{background:var(--card);border-radius:30px;box-shadow:0 2px 6px rgba(13,50,44,.06),0 34px 90px -12px var(--sh),0 0 0 1.5px var(--edge)}
+.btn{position:absolute;height:64px;border-radius:32px;font:600 25px/64px In;letter-spacing:-.5px;text-align:center}
+</style><div id=stage><div id=glow></div><canvas id=fx></canvas></div><script src=film.js></script><script src=kit.js></script>

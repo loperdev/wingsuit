@@ -1415,6 +1415,10 @@ struct GeneralView: View {
     @State private var dockIcon = AppWindow.dockIcon
     @State private var flies = Flight.on
     @State private var ownPointer = Hand.preferred
+    @State private var wingCursor = WingCursor.on
+    @State private var wingShow = WingCursor.show
+    @State private var agents = Agents.on
+    @State private var copied = false
     private var version: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0") }
 
     var body: some View {
@@ -1442,6 +1446,22 @@ struct GeneralView: View {
                 Hairline()
                 Row(title: "Own pointer", detail: "A click in an app that isn't in front waits for your hands to pause, borrows the mouse for a blink, then puts your cursor and front app back; a ghost pointer shows where. Off, Wingsuit brings the app forward and keeps it there.") { Switch(on: $ownPointer) }.padding(.horizontal, 14)
                     .onChange(of: ownPointer) { v in Hand.preferred = v }
+                Hairline()
+                Row(title: "Wingsuit on the pointer", detail: "Your pointer transforms and grows wings while Wingsuit has the mouse, and folds back when it's yours again.") { Switch(on: $wingCursor) }.padding(.horizontal, 14)
+                    .onChange(of: wingCursor) { v in WingCursor.on = v }
+                if wingCursor {
+                    Hairline()
+                    Row(title: "Full transformation", detail: "The pointer opens up large before the first click of a job, which takes about a second. Off, the wings just pop out and Wilco starts at once.") { Switch(on: $wingShow) }.padding(.horizontal, 14)
+                        .onChange(of: wingShow) { v in WingCursor.show = v }
+                }
+                Hairline()
+                Row(title: "Let other AI tools ask Wilco", detail: "Claude Code, Codex, Cursor and others on this Mac can give Wilco jobs, and read what he finds in your apps and browser. You're asked before anything is sent, paid or deleted.") {
+                    HStack(spacing: 8) {
+                        if agents { SmallButton(title: copied ? "Copied" : "Copy for Claude Code") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Agents.command, forType: .string); copied = true } }
+                        Switch(on: $agents)
+                    }
+                }.padding(.horizontal, 14)
+                    .onChange(of: agents) { v in Agents.on = v; ui.onSettingChanged("agentsMayAsk") }
                 Hairline()
                 Row(title: "Debug log", detail: "Records what Wingsuit hears. Takes effect after a restart.") { Switch(on: $debug) }.padding(.horizontal, 14)
                     .onChange(of: debug) { v in UserDefaults.standard.set(v, forKey: "debug") }

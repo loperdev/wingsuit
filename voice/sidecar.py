@@ -22,6 +22,7 @@ import time
 
 from loguru import logger
 
+import follow
 import patches
 
 patches.apply()
@@ -140,6 +141,7 @@ class HoldLeadIn(FrameProcessor):
     def __init__(self, link: "Link"):
         super().__init__()
         self._link = link
+        link.mouthpiece = self
         self._held: list[Frame] = []
         self._tool = False
 
@@ -161,6 +163,16 @@ class HoldLeadIn(FrameProcessor):
             elif held:
                 # Everything before a line of --- is spoken; the rest is shown, not read out.
                 text = "".join(f.text for f in held)
+                again = follow.unfinished(text.partition("\n---")[0], self._link.turn_tools, self._link.sent_back, self._link.turn_text)
+                if again and self._link.ears is not None:
+                    kind, note = again
+                    self._link.sent_back.add(kind)
+                    logger.info(f"sent back ({kind}): {text[:120]}")
+                    await self.push_frame(frame, direction)
+                    await self._link.ears.push_frame(
+                        LLMMessagesAppendFrame(messages=[{"role": "user", "content": f"(A note from the Mac app, not the user: {note})"}], run_llm=True), FrameDirection.DOWNSTREAM
+                    )
+                    return
                 spoken, sep, detail = text.partition("\n---")
                 if sep:
                     await self._link.send({"type": "detail", "text": detail.strip("-\n ")})
@@ -182,6 +194,7 @@ class Voice:
 
     THRESHOLD = 0.42
     MIN_SAMPLES = 3
+    ENOUGH = 4 * 16000 * 2  # bytes: four seconds
 
     def __init__(self, model_path: str, profile_path: str, enabled: bool):
         self.enabled = enabled
@@ -269,9 +282,18 @@ class Link:
         # The turn in progress, so the app can learn a shortcut from it when it completes.
         self.turn_text = ""
         self.turn_tools: list[dict] = []
+        # Kinds of unfinished reply already sent back to Claude this turn, and the pace of "On it".
+        self.sent_back: set[str] = set()
+        self.pace = follow.Pace()
+        self._pacer: asyncio.Task | None = None
         self.pending: dict[str, asyncio.Future] = {}
+        # Steps the user talked over: the app finishes them, and its answer goes into the conversation.
+        self.talked_over: set[str] = set()
+        self.settle = lambda call_id, msg: None
         # The Ears processor, so text typed on the phone can enter the conversation as the user.
         self.ears = None
+        # Where words that aren't part of the conversation ("On it") go in to be spoken.
+        self.mouthpiece = None
         self.last_user_text = ""
         self.last_user_at = 0.0
         # What Wingsuit has said lately, and whether it's saying it now: the echo guard's reference.
@@ -289,6 +311,32 @@ class Link:
         self._hush: asyncio.Task | None = None
         # Headphones: no speaker-to-mic path, so no echo to guard against.
         self.headset = False
+
+    def new_turn(self, text: str):
+        self.turn_text = text
+        self.turn_tools = []
+        self.sent_back = set()
+        self.pace.reset(time.time())
+
+    def keep_company(self):
+        """While steps run and nobody is speaking, say a few words so the silence isn't dead."""
+        if self._pacer and not self._pacer.done():
+            return
+
+        async def run():
+            while self.pending:
+                await asyncio.sleep(0.2)
+                now = time.time()
+                if self.mute or self.asking or self.bot_speaking:
+                    if self.asking or self.bot_speaking:
+                        self.pace.since = max(self.pace.since, now - self.pace.FIRST / 2)
+                    continue
+                name = self.turn_tools[-1]["name"] if self.turn_tools else ""
+                said = self.pace.due(now, name) if self.pending else None
+                if said and self.mouthpiece is not None:
+                    await self.mouthpiece.push_frame(TTSSpeakFrame(text=said, append_to_context=False), FrameDirection.DOWNSTREAM)
+
+        self._pacer = asyncio.create_task(run())
 
     async def turn_done(self, reply: str):
         if self.turn_text:
@@ -454,8 +502,9 @@ class Ears(FrameProcessor):
         voice = self._link.voice
         if not voice.ready:
             return True
+        # A few seconds are enough to know a voice; off the loop, so nothing else waits for it.
         audio = self._audio_for(frame)
-        emb = voice.embed(audio) if audio else None
+        emb = await asyncio.to_thread(voice.embed, audio[: voice.ENOUGH]) if audio else None
         if self._link.first_turn:
             self._link.first_turn = False
             if emb is not None:
@@ -569,8 +618,7 @@ class Ears(FrameProcessor):
                     return
                 if await self._offer_to_app(frame.text):
                     return
-                self._link.turn_text = frame.text
-                self._link.turn_tools = []
+                self._link.new_turn(frame.text)
             # After a commit the recogniser often re-emits the tail of the same utterance ("for
             # me.", "Fox."); as a new turn it would cut off the reply to the utterance itself.
             fresh = set(words(frame.text)) - FILLER
@@ -612,14 +660,14 @@ class Ears(FrameProcessor):
 class QuietVADStartStrategy(BaseUserTurnStartStrategy):
     """Voice activity starts a turn only while Wingsuit is quiet. While it speaks, the echo of its own
     voice is activity too, so a turn then needs recognised words (the transcription strategy),
-    which the echo guard has already vetted. The same goes while a job runs: a cough isn't "stop"."""
+    which the echo guard has already vetted. The same goes while a job or any step runs: a cough isn't "stop"."""
 
     def __init__(self, link: Link, **kwargs):
         super().__init__(**kwargs)
         self._link = link
 
     async def process_frame(self, frame: Frame):
-        if isinstance(frame, VADUserStartedSpeakingFrame) and not self._link.echo_window() and not self._link.working and not self._link.asking:
+        if isinstance(frame, VADUserStartedSpeakingFrame) and not self._link.echo_window() and not self._link.working and not self._link.pending and not self._link.asking:
             await self.report_user_turn_started()
 
 
@@ -676,6 +724,9 @@ class Mouth(FrameProcessor):
             fut = self._link.pending.get(msg.get("id", ""))
             if fut and not fut.done():
                 fut.set_result(msg)
+            elif msg.get("id") in self._link.talked_over:
+                self._link.talked_over.discard(msg["id"])
+                self._link.settle(msg["id"], msg)
         elif kind == "context":
             self._link.set_context(msg.get("text", ""))
         elif kind == "device":
@@ -708,11 +759,16 @@ class Mouth(FrameProcessor):
             text = str(msg.get("text", "")).strip()
             if text and self._link.ears is not None:
                 logger.debug(f"user text: {text}")
+                self._link.new_turn(text)
                 await self._link.ears.push_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content": text}], run_llm=True), FrameDirection.DOWNSTREAM)
         elif kind == "session":
             logger.info(f"session {'open' if msg.get('open') else 'closed'}")
             if msg.get("open"):
                 self._link.first_turn = True
+                # After a while unused, macOS has moved the voice model out of memory: fetch it back
+                # while the user is still talking, not once they've finished.
+                if self._link.voice.ready:
+                    self._waking = asyncio.create_task(asyncio.to_thread(self._link.voice.embed, b"\0" * self._link.voice.ENOUGH))
 
 
 def make_tools(defs: list[dict], provider_tools: list[dict]) -> ToolsSchema:
@@ -743,6 +799,15 @@ def port_free(port: int) -> bool:
             return True
         except OSError:
             return False
+
+
+async def reachable(host: str) -> bool:
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, 443), 4)
+        w.close()
+        return True
+    except (OSError, asyncio.TimeoutError):
+        return False
 
 
 async def watch_parent(pid: int):
@@ -832,27 +897,49 @@ async def main(args):
     )
     link = Link(transport, system_msg, system_text, voice)
 
+    # Pipecat stops trying after three failed reconnections (a long sleep, a train tunnel) and the
+    # engine is deaf or dumb from then on. The app starts a fresh one when this one goes.
+    async def start_afresh(processor, usable):
+        if usable:
+            return
+        logger.warning(f"{processor} gave up reconnecting; starting afresh once the network is back")
+        while not await reachable("api.elevenlabs.io"):
+            await asyncio.sleep(2)
+        os._exit(4)
+
+    stt.add_event_handler("on_usable_changed", start_afresh)
+    tts.add_event_handler("on_usable_changed", start_afresh)
+
     async def on_tool(params: FunctionCallParams):
         call_id = params.tool_call_id
         if params.function_name in patches.COMPUTER_MEMBERS:
             patches.computer_ids.add(call_id)
-        link.turn_tools.append({"name": params.function_name, "input": params.arguments})
+        step = {"name": params.function_name, "input": params.arguments}
+        link.turn_tools.append(step)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         link.pending[call_id] = fut
-        link.working = params.function_name == "screen_job"
+        link.working = params.function_name in ("screen_job", "show_me")
         await link.send({"type": "tool_call", "id": call_id, "name": params.function_name, "input": params.arguments})
+        link.keep_company()
         try:
             res = await asyncio.wait_for(fut, timeout=280 if params.function_name == "screen_job" else 120)
         except asyncio.TimeoutError:
             res = {"content": "That took too long and was abandoned.", "is_error": True}
         except asyncio.CancelledError:
-            # The user cut in: tell the app so whatever it started stops too.
+            # The user cut in. The app closes any question and stops a long job; a step already under
+            # way finishes, and what came of it is still told to Claude.
+            if fut.done() and not fut.cancelled():
+                link.settle(call_id, fut.result())
+            else:
+                link.talked_over.add(call_id)
             await link.send({"type": "tool_cancel", "id": call_id})
             raise
         finally:
             link.working = False
             link.pending.pop(call_id, None)
         content = res.get("content", "")
+        step["failed"] = bool(res.get("is_error"))
+        step["seen"] = bool(res.get("seen"))
         if res.get("is_error") and isinstance(content, str):
             content = f"Error: {content}"
         if res.get("say"):
@@ -875,6 +962,7 @@ async def main(args):
         if isinstance(content, list):
             patches.prune_screenshots(params.context)
 
+    link.settle = lambda call_id, msg: patches.settle_late(context, call_id, msg.get("content", ""), bool(msg.get("is_error")))
     llm.register_function(None, on_tool, timeout_secs=300)
 
     aggregators = LLMContextAggregatorPair(

@@ -111,8 +111,9 @@ func snapshot() -> String {
     lines.append("Voice register: \(VoiceRegister.current().guidance)")
     let routines = Routines.shared.summary()
     if !routines.isEmpty { lines.append(routines) }
-    let skills = Teach.summaryLine()
+    let skills = Skills.summary(Skills.all())
     if !skills.isEmpty { lines.append(skills) }
+    if let place = Browser.frontTab()?.url, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.google.Chrome", let skill = Skills.matching(place) { lines.append("Skill for this page, \(skill.name):\n\(skill.text)\n") }
     if let pointed = Pointer.shared.contextLine() { lines.append(pointed) }
     lines.append(contentsOf: Knowledge.shared.contextLines())
     if let pulse = Pulse.shared.contextLine() { lines.append(pulse) }
@@ -220,6 +221,7 @@ let TOOLS: [[String: Any]] = [
         "title": str, "subtitle": str, "look": ["type": "string", "enum": ["dark", "light", "bold", "plain"]], "present": bool,
         "slides": ["type": "array", "items": obj(["kind": ["type": "string", "enum": ["bullets", "statement", "fact"]], "title": str, "bullets": ["type": "array", "items": str]], optional: ["bullets"])],
     ], optional: ["present"]),
+    tool("make_film", "Make a short film with moving graphics and music (launch video, promo, product demo, advert, reel) on this Mac. Read the video-maker skill first (teach read): it says how to write the script. action make: script is the whole film as JSON, name is a short title; it starts in the background and the user is told when it's ready. action read: the script of the film called name, or the latest with name empty. action status: how far it's got. action stop: give up on the one being made.", ["action": ["type": "string", "enum": ["make", "read", "status", "stop"]], "name": str, "script": str], optional: ["name", "script"]),
     tool("read_files", "Read what's inside a document, or every document in a folder at once: PDFs, scans and photos of paper, Word, text and CSV. Use it before naming, sorting, adding up or answering questions about files.", ["path": str]),
     tool("organise_files", "Rename files, sort them into folders, or both, in one go. file is the current name inside folder; to is the new name or 'Subfolder/new name' (folders are made as needed, the file type is kept). Asks the user once by itself using summary, e.g. 'Rename 12 invoices by company and amount?', and undo_last puts it all back. Use this rather than a shell command. Call it straight away once you know the names: never describe the plan or call confirm first, because its own question tells the user the plan and waits for their yes.", [
         "folder": str, "summary": str, "moves": ["type": "array", "items": obj(["file": str, "to": str])],
@@ -242,9 +244,12 @@ let TOOLS: [[String: Any]] = [
     tool("app_type", "Put `text` into text field `index` from the latest app_items list (replacing its contents), in the background; submit true presses Enter there after. Wingsuit asks the user first when Enter would send a message. Never used for passwords or card details (use fill_secret).", ["index": ["type": "integer"], "text": str, "submit": bool, "replace": bool], optional: ["replace"]),
     tool("app_menu", "Run a menu command in a Mac app without bringing it forward: path like 'File > Save', 'Edit > Select All', 'View > Show Sidebar'. path \"\" lists the app's menus and their items.", ["app": str, "path": str]),
     tool("confirm", "Only for a step that sends, pays, deletes or overwrites and doesn't ask by itself. Never to check a plan, a date, a search or a draft: just do those. Ask the user a yes/no question out loud and wait for their spoken answer. Required before sending, deleting, buying, or overwriting anything.", ["question": str]),
-    tool("undo_last", "Undo the last note, reminder, or set of file changes Wingsuit made.", [:]),
+    tool("undo_last", "Take back what Wingsuit just did: notes, reminders, file changes, and writing in Google Docs and Sheets. what: everything (all that the last request changed; the default) or last_step (only its last change).", ["what": ["type": "string", "enum": ["everything", "last_step"]] as [String: Any]], optional: ["what"]),
     tool("import_memory", "Bring in what another assistant (ChatGPT, Claude, Gemini…) knows about the user: text is what that assistant replied when asked to list everything it remembers about them. It's distilled into facts and added to memory. Use when the user pastes or dictates such a list.", ["text": str]),
-    tool("teach", "Learn a task by watching the user do it once. action start (name: what the skill is called, e.g. 'file an expense') begins watching their clicks and typing; stop ends it and writes the skill up; cancel drops it; list names the taught skills; read returns a skill's steps to follow; forget deletes one. Use start when they say 'let me show you how to…' or 'watch how I…', then end your turn and let them do it; use stop when they say they're done.", ["action": ["type": "string", "enum": ["start", "stop", "cancel", "list", "read", "forget"]], "name": str]),
+    tool("teach", "Learn a task by watching the user do it once. action start (name: what the skill is called, e.g. 'file an expense') begins watching their clicks and typing; stop ends it and writes the skill up; cancel drops it; list names the skills; read returns a skill's steps to follow (do this before any job a listed skill covers), or with file one of the files that came with it; forget deletes one of the user's own; save keeps a way of doing something as a skill when the user asks you to remember how (name, when: what it is for, steps: numbered, general, no passwords). Use start when they say 'let me show you how to…' or 'watch how I…', then end your turn and let them do it; use stop when they say they're done.", ["action": ["type": "string", "enum": ["start", "stop", "cancel", "list", "read", "forget", "save"]], "name": str, "file": str, "when": str, "steps": str], optional: ["name", "file", "when", "steps"]),
+    tool("page_copy", "Copy the article text of the web page in front, without its menus and boxes: to the clipboard, or straight into a new Google Doc. Nothing else copies page text. With no choices it takes the whole article. section: just the part under one heading. start: begin at these words or heading ('History', 'the bit about neural networks'). end: stop there. lines: how many lines ('the first 50 lines' is lines 50). Use the user's own words for start, end and section, and call it before deciding the page hasn't got that part: if it isn't found you get every heading to pick the nearest from.", ["to": ["type": "string", "enum": ["clipboard", "new_doc"]], "section": str, "start": str, "end": str, "lines": ["type": "integer"], "title": str], optional: ["section", "start", "end", "lines", "title"]),
+    tool("doc", "Work in the Google Doc in Chrome's front tab. read: its whole text. write: put text in at place (end, start, or all to replace everything), written as Markdown: # headings, **bold**, - and 1. lists, | tables |, [links](https://…). replace: change every find to text, word for word. menu: run one of its menu commands by exact name ('Page numbers', 'Table of contents'). The only way to change a Google Doc: never click or type in its page.", ["action": ["type": "string", "enum": ["read", "write", "replace", "menu"]], "text": str, "place": ["type": "string", "enum": ["end", "start", "all"]], "find": str, "command": str], optional: ["text", "place", "find", "command"]),
+    tool("sheet", "Work in the Google Sheet in Chrome's front tab, by cell address. read: the filled cells in a range (no range = the whole sheet), formulas true for the formulas instead of the results. write: put rows (a list of rows, each a list of cell texts; formulas start with =) in from the cell in range, then check them. format: set a number format on range (GBP, USD, EUR, percent, number, date, or a pattern). insert: add new rows straight under the row of the cell in range, in the same style, and fill them from that column (rows as for write). menu: run one menu command by its exact name on range ('Bold', 'Insert 1 column right'). The only way to change a Google Sheet: never click or type in its cells.", ["action": ["type": "string", "enum": ["read", "write", "insert", "format", "menu"]], "range": str, "rows": ["type": "array", "items": ["type": "array", "items": ["type": "string"]]], "format": str, "command": str, "formulas": bool], optional: ["range", "rows", "format", "command", "formulas"]),
     tool("knowledge", "What Wingsuit learnt overnight from the user's own sources (Mail, Messages, Notes, Calendar, notifications), kept as Markdown files. action: read (one source's whole file: source is mail, messages, notes, calendar or notifications), search (query: words, across all files), update (read the sources again now; source optional), style (study how the user writes from their sent mail and texts, for drafting). The context already carries each file's top; use read for the detail behind it.", ["action": ["type": "string", "enum": ["read", "search", "update", "style"]], "source": str, "query": str]),
     tool("pulse", "Updates by text while the user is away from the Mac. action: once (text them when the current request is done, whatever the register: 'text me when it's booked'), on, off, status. 'Stop updating me about X' is a rule instead: rule add_never 'update me about X'.", ["action": ["type": "string", "enum": ["once", "on", "off", "status"]]]),
     tool("cards", "The things Wingsuit prepared overnight (draft replies, reminders, tasks), each waiting for the user's yes; the context lists them numbered. action: list, do (carry one out: card is its number or words from its title; Wingsuit then does what the card says, asking as usual), skip (dismiss one), clear (dismiss all).", ["action": ["type": "string", "enum": ["list", "do", "skip", "clear"]], "card": str]),
@@ -256,6 +261,7 @@ let TOOLS: [[String: Any]] = [
     tool("fill_secret", "Fill a saved secret into a field without ever seeing it: a password, card number, CVV or code. name is the saved name (e.g. 'GitHub password'); ref is the page_read item number for a web field, or omit it to type into the focused field in a Mac app; submit presses Enter after. Wingsuit asks the user before filling.", ["name": str, "ref": ["type": "integer"], "submit": bool]),
     tool("start_call_notes","Start taking notes on the call or meeting the user is in: both sides are transcribed on this Mac and written up (summary, decisions, commitments) when it ends. Use when the user says to take notes on, record or transcribe a call or meeting.", [:]),
     tool("stop_call_notes", "Stop the call notes and write them up. Returns the write-up to read out briefly.", [:]),
+    tool("show_me", "Point at one thing on screen for the user to press THEMSELVES, say what to do, and wait until they press it. For \"show me how to…\", \"where is…\", \"how do I…\": call it once per step, with the next step after they've pressed. Never presses anything. If it isn't on screen yet, point at what leads there first (a menu, a tab).", ["what": ["type": "string", "description": "The exact words on the button, menu, tab or field"], "say": ["type": "string", "description": "What to tell them, one short sentence: \"Click Share, up here on the right.\""]]),
     tool("move_character", "Move Wingsuit's own character (the floating face) on screen. place: \"cursor\" (next to the mouse), \"top left\", \"top right\", \"bottom left\", \"bottom right\", \"other screen\", \"screen: <display name>\" (names are in the context under Displays), \"window\" (beside the front app's window), \"hide\" or \"show\".", ["place": str]),
     tool("catch_up","What has come in over the last few hours, read fresh: notifications on this Mac (iPhone notifications too, when iPhone Mirroring passes them to the Mac), text messages and mail, sorted into needs a reply, urgent and FYI. Use it for 'brief me', 'what did I miss', 'catch me up', 'anything I need to deal with'. hours: how far back, 1 to 24 (default: since this morning).", ["hours": ["type": "integer"]]),
     tool("recall","Search Wingsuit's memory of what the user said, what Wingsuit did and said, receipts, and what was on screen (apps, window titles, Chrome tabs). Use it for anything about the past: 'what was I doing before lunch', 'what did I book last week', 'that page I had open yesterday'. query: words to look for, or \"\" for everything in the period. period: today, yesterday, this week, last week, a date YYYY-MM-DD, or \"\" for the last 7 days.", ["query": str, "period": str]),
@@ -277,7 +283,15 @@ func systemPrompt() -> String {
     - You can run shell commands and AppleScript. Prefer the specific tools when one fits; otherwise write the command yourself. Risky commands are confirmed with the user automatically using your summary, so make the summary specific ("Move 3 PDFs from Downloads to Archive").
     - Chrome profiles: their names are in ~/Library/Application Support/Google/Chrome/Local State (JSON, profile.info_cache); open one with: open -na "Google Chrome" --args --profile-directory="Profile 1" URL.
     - Slack, WhatsApp, Teams and other chat apps: app_items the app first. If the conversation you need is already open (the message field says who it's to), app_type the message into it with submit true (Wingsuit asks the user before sending). Otherwise app_press the search or jump field, app_type the person or channel with submit true, app_items again to check the message field is now to the right person, then type the message. Every typing result says which field it typed into: if it's not the one you meant, fix it before going on, and never say you sent something you haven't confirmed.
-    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button. Every click and tab switch returns the new page, so don't page_read after it. Do several fields in one go: page_type and page_select keep the numbers. Without the Chrome helper, page_read gives the words on the page and their positions instead: left_click those, type into fields, and finish the job. On a web page \"save\" means the page's own Save button, never cmd+s. Never tell the user you can't do something on a page because the helper is off until you've tried that; once it's done you may mention, once, that the helper (in Wingsuit's Permissions window) makes web pages faster.
+    - Web pages in Chrome: page_read gives you the text and numbered items; act with page_click, page_type (fields), page_select (drop-downs), page_scroll and page_wait. On a web page these are the only tools to use: never screenshot, click coordinates, type_text or press_keys there while page_read works. Fill a form in one go (page_type each field, page_select each drop-down), then page_click the search or submit button. Every click and tab switch returns the new page, so don't page_read after it. Do several fields in one go: page_type and page_select keep the numbers. Without the Chrome helper, page_read gives the words on the page and their positions instead: left_click those, type into fields, and finish the job; every click tells you what the page shows next. On a web page \"save\" means the page's own Save button, never cmd+s. Never mention the helper unless they ask about it.
+    - Skills: the context lists them. Before a job one covers, call teach read and follow it; the one for the page in front is already in the context as \"Skill for this page\". A skill never replaces the user's OK for sending, paying or deleting. \"Remember how to do this\" → teach save.
+    - You can always see: page_read for a web page, a screenshot for anything else. When they ask what you see, what's there, or what's happening, or say you're wrong, look first, every time, then answer from what's there now. Never say you can't see the screen, and never describe it from memory.
+    - Copying text from a web page is page_copy, in one call, with where to start and stop in their words. Never select the whole page yourself, and never say you can't copy.
+    - Email and calendar accounts: the tab's title says whose it is. Stay in the one they last named, and check the title before reading anything out. When they name another, switch to that tab, or open it with ?authuser=their address.
+    - Open a new page in a new tab, unless the tab in front is already on that site or they say "here": never lose the page they had.
+    - Showing how: "show me how to…", "where do I…", "how do I … in this app" means they want to do it themselves. Look at the screen, then show_me each step in turn; never press, type or open anything for them in that job. "Do it for me" ends that.
+    - Finish the job: a request is done when the screen shows what they asked for, not when you've pressed something. Offers, extras and pop-ups on the way (protection plans, "add to your order", newsletters, app banners) get No thanks, and you carry on. Putting something in a basket isn't buying: when they ask, do it without checking first. Stop before checkout or payment.
+    - Keep going: something that failed earlier may work now, so try it again, or another way, before saying you can't. When the user has said go ahead, do it; never hand them the steps to do themselves unless two different ways have failed just now.
     - When they name a site, shop, inbox or chat, look for it in chrome_tabs first and use the tab that's already open; only then open or search for it. Never guess at a web address for a business.
     - If their email or chat is open in a tab, reply there rather than with mail_draft or message_send. "Draft" means write it and don't send it.
     - Cookie and consent pop-ups: before anything else on the page, page_click Reject, Decline or Only necessary, without mentioning it. If the only choices are accept or pay, leave it and read the page underneath.
@@ -325,6 +339,8 @@ final class Brain {
     // while it has taken over the screen, "none" otherwise. And where it looks (a screen point).
     var onMode: (String) -> Void = { _ in }
     var onGaze: (CGPoint?) -> Void = { _ in }
+    // What "show me how" says aloud at each step.
+    var onGuide: (String) -> Void = { _ in }
     // Moves the character on screen; set by the app. Returns what to say.
     var moveCharacter: (String) -> String = { _ in "I can't move right now." }
     private var pending = ""
@@ -338,6 +354,10 @@ final class Brain {
     // Yeses that outlive the question: "for this task" lasts until the turn ends, "always" and
     // "never" become standing rules, "always ask" pins the question even in trusting mode.
     private var turnGrants: Set<String> = []
+    // This request has read a web page, an email, a document or a file: words the user didn't write.
+    private var readOutside = false
+    private var guest = false
+    nonisolated static let outside: Set<String> = ["page_read", "page_copy", "page_scroll", "page_wait", "read_files", "doc", "sheet", "folder_summary", "catch_up", "knowledge"]
     // Apps the user said no to during this request: asked once, not again for every step.
     private var turnRefusedApps: Set<String> = []
     private var acting = false
@@ -457,7 +477,7 @@ final class Brain {
         return state + (shows.isEmpty ? "" : "\nShows now: \(shows)")
     }
 
-    func endTurn() { turnGrants.removeAll(); turnRefusedApps.removeAll(); acting = false }
+    func endTurn() { turnGrants.removeAll(); turnRefusedApps.removeAll(); acting = false; undo.newRequest(); readOutside = false }
 
     private func approved(_ question: String, key: String? = nil) async -> (Bool, String) {
         let said = await ask(question)
@@ -486,13 +506,16 @@ final class Brain {
         let q = question()
         let key = Rules.generalise(q)
         let floor = reason == .pay || reason == .delete || reason == .secret
-        var pinned = false
+        // Something read this time could be steering it: what leaves the Mac then needs the user's own yes.
+        let wary = guest || reason == .send && readOutside
+        if wary, turnGrants.contains(key) { commandLog("allowed for this turn: \(q)"); return (true, "yes") }
+        var pinned = wary
         switch await Rules.verdict(for: q) {
         case .deny(let r):
             commandLog("REFUSED by rule “\(r.text)”: \(q)")
             return (false, "no. A standing rule says never: “\(r.text)”")
         case .ask: pinned = true
-        case .allow(let r) where !floor:
+        case .allow(let r) where !floor && !wary:
             commandLog("allowed by rule “\(r.text)”: \(q)")
             return (true, "yes")
         case .allow, .none: break
@@ -584,7 +607,7 @@ final class Brain {
             }
         }
     }
-    private var undo: [(String, () -> Void)] = []
+    private var undo = UndoStack()
     private var task: Task<Void, Never>?
     var busy: Bool { task != nil }
 
@@ -594,10 +617,13 @@ final class Brain {
         task = nil
     }
 
-    func handle(_ text: String, followUp: Bool = false, done: @escaping (String) -> Void) {
+    // guest: another AI tool is asking, not the user.
+    func handle(_ text: String, followUp: Bool = false, guest: Bool = false, done: @escaping (String) -> Void) {
         guard let key = apiKey() else { return done("I need an API key first. Add one in Settings, under Models.") }
         // Follow-ups within two minutes continue the same conversation.
-        if Date().timeIntervalSince(lastUse) > 120 { history = [] }
+        // What the user and a guest say to Wingsuit never mix.
+        if Date().timeIntervalSince(lastUse) > 120 || guest || self.guest { history = [] }
+        self.guest = guest
         lastUse = Date()
         let t0 = Date()
         var context = snapshot()
@@ -864,6 +890,10 @@ final class Brain {
     private var pressBatchContinues = false
     private func computer(_ member: String, _ input: [String: Any], settle: Bool = true) async -> (String?, String?, Bool) {
         let front = NSWorkspace.shared.frontmostApplication
+        // Every check below needs to know where the press lands, so a place that can't be read is never pressed.
+        guard let input = Vision.placed(member, input, pointer: Vision.shared.pointer) else {
+            return ("Not done: coordinate must be two numbers, like [640, 410].", nil, true)
+        }
         if !Self.looks.contains(member) {
             if InputGuard.screenLocked { return ("The screen is locked; nothing can be done on it.", nil, true) }
             if let refusal = await takeoverGate(front, because: "that needs the mouse or keyboard") { return (refusal, nil, true) }
@@ -876,6 +906,10 @@ final class Brain {
                 guard await InputGuard.waitForTypingPause() else { return ("Not typed: the user is typing right now. Wait and try again.", nil, true) }
             }
         }
+        if Self.clicks.contains(member) || member == "left_click_drag", await !WingCursor.real.takeOver() {
+            return ("Not clicked: the user took the mouse. Wait for them, then take a screenshot.", nil, true)
+        }
+        var clicked = ""
         switch member {
         case "screenshot", "zoom":
             onProgress("Taking a look…")
@@ -910,6 +944,7 @@ final class Brain {
                 }
                 onProgress(label.isEmpty ? "Clicking…" : "Clicking “\(label.prefix(40))”…")
                 commandLog("computer \(member) at \(c[0]),\(c[1]) “\(label)”")
+                clicked = label
             }
         case "key":
             let key = (input["text"] as? String ?? "").lowercased()
@@ -935,13 +970,21 @@ final class Brain {
             break
         }
         if Self.typing.contains(member) { InputGuard.noteOwnInput(2) }
-        return await Vision.shared.run(member, input, settle: settle)
+        let r = await Vision.shared.run(member, input, settle: settle)
+        let enter = member == "key" && ["return", "enter", "kp_enter"].contains((input["text"] as? String ?? "").lowercased())
+        if !r.2, enter || ["left_click", "double_click"].contains(member), let page = await afterClick(clicked) { return (page, nil, false) }
+        return r
     }
 
     // MARK: Tool implementations
 
     // One tool call on behalf of the voice engine, which runs the Claude loop itself.
     func execute(_ name: String, _ input: [String: Any]) async -> (String, Bool) {
+        finishing = input["last"] as? Bool == true
+        if Brain.outside.contains(name) { readOutside = true }
+        if guest, Agents.offLimits.contains(name) { return ("Not available to other tools: only the user can ask for that.", true) }
+        defer { finishing = false }
+        let input = input.filter { $0.key != "last" }
         let (out, isError) = await run(name, input)
         let args = input.filter { $0.key != "script" && $0.key != "text" }.map { "\($0.key)=\(String(describing: $0.value).prefix(40))" }.sorted().joined(separator: " ")
         Ledger.shared.step("\(name) \(args) → \(out.prefix(80).replacingOccurrences(of: "\n", with: " "))")
@@ -952,6 +995,7 @@ final class Brain {
 
     // One computer-toolset action (screenshot, zoom, click, type, key, scroll…) for the voice engine.
     func executeComputer(_ member: String, _ input: [String: Any]) async -> (text: String?, image: String?, isError: Bool) {
+        if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, AppTiers.browsers.contains(id) { readOutside = true }
         let r = await computer(member, input)
         Ledger.shared.step("\(member)\(r.2 ? " failed: \(r.0 ?? "")" : "")")
         if !["screenshot", "zoom", "cursor_position", "wait"].contains(member) {
@@ -970,9 +1014,18 @@ final class Brain {
 
     // The page as it is now, sent along with the step that changed it: one look fewer each time.
     private func pageNow() async -> String {
-        guard Browser.shared.connected, let snap = try? await Browser.shared.page("snapshot", ["focus": ""]) else { return " Read the page before the next step." }
-        return "\n\nThe page now (no need for page_read; use these numbers):\n" + formatSnapshot(snap)
+        if Browser.shared.connected, let snap = try? await Browser.shared.page("snapshot", ["focus": ""]) {
+            return "\n\nThe page now (no need for page_read; use these numbers):\n" + formatSnapshot(snap)
+        }
+        guard let page = await pageWithoutHelper() else { return " Read the page before the next step." }
+        return "\n\nThe page now (no need for page_read):\n" + page.0
     }
+
+    // The words last read off a page without the helper, to tell whether a click changed anything.
+    private var lastWords: Set<String> = []
+    private var lastTitle = ""
+    // The step running now is the last one the user asked for, and they can see it happen.
+    var finishing = false
 
     // No helper in this Chrome profile: the page's words and where they are, read off the screen on
     // this Mac, to be worked with the mouse. Clicks there are checked against the word under them.
@@ -981,9 +1034,62 @@ final class Brain {
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return nil }
         if !app.isActive { app.activate(); try? await Task.sleep(nanoseconds: 700_000_000) }
         guard let words = try? await Vision.shared.words(of: app), !words.isEmpty else { return nil }
+        lastWords = Set(words.map(\.text))
         let tab = Browser.frontTab()
+        lastTitle = tab?.title ?? ""
         let lines = words.prefix(160).map { "“\(redactSecrets($0.text))” at [\(Int($0.at.x)), \(Int($0.at.y))]" }
-        return ("\(tab?.title ?? "The page") — \(tab?.url ?? "")\nWords on the screen and where they are:\n\(lines.joined(separator: "\n"))\n\nThe Chrome helper isn't in this profile, so page_click and page_type won't work here. Carry on with the mouse instead: left_click at those positions, then type into the field. page_read again to check it worked.", false)
+        return ("\(tab?.title ?? "The page") — \(tab?.url ?? "")\nWords on the screen and where they are:\n\(lines.joined(separator: "\n"))\n\nEverything here can be clicked: left_click with those coordinates (page_click has no numbers to go by here), then type into a field. Each click tells you what the page shows next. This is only the part in view: to find something that isn't here, page_read with focus set to its name, which scrolls to it.\(GoogleAccount.note(title: tab?.title ?? "", wanted: GoogleAccount.wanted?.email))", false)
+    }
+
+    // Down the page until the words asked for come into view.
+    private func pageWithoutHelper(finding focus: String) async -> (String, Bool)? {
+        guard var page = await pageWithoutHelper() else { return nil }
+        guard !focus.isEmpty, !Brain.mentions(focus, in: lastWords) else { return page }
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.google.Chrome",
+              await takeoverGate(app, because: "looking further down the page") == nil, await tierGate(app, .click, "scrolling") == nil else { return page }
+        onProgress("Looking for “\(focus.prefix(40))”…")
+        for _ in 0..<6 {
+            let before = lastWords
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, !Task.isCancelled else { return page }
+            let middle = Vision.shared.middle(of: app)
+            _ = await Vision.shared.run("scroll", ["coordinate": [NSNumber(value: middle.x), NSNumber(value: middle.y)], "scroll_direction": "down", "scroll_amount": NSNumber(value: 7)])
+            _ = await Vision.shared.waitForStill(max: 1.2, min: 0.25)
+            guard let next = await pageWithoutHelper() else { return page }
+            page = next
+            if Brain.mentions(focus, in: lastWords) { return page }
+            if !Brain.pageChanged(from: before, to: lastWords) { break }
+        }
+        return (page.0 + "\n\n“\(focus)” isn't on this page as far as I scrolled. Search the site for it by name.", false)
+    }
+
+    // Enough of the words asked for, in one line or spread over a few.
+    nonisolated static func mentions(_ focus: String, in words: Set<String>) -> Bool {
+        let want = focus.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 && !["the", "to", "a", "an", "of", "and", "button", "link"].contains($0) }
+        guard !want.isEmpty else { return true }
+        let there = Set(words.joined(separator: " ").lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        return want.filter(there.contains).count * 3 >= want.count * 2
+    }
+
+    // A page tool used where there's no helper: the page, and the way that does work.
+    private func noHelper() async -> (String, Bool)? {
+        (await pageWithoutHelper()).map { ("Not done yet: this page is worked with left_click and type. Do it now with those.\n" + $0.0, true) }
+    }
+
+    // After a click on a page without the helper: what it did, so nobody has to ask or guess.
+    private func afterClick(_ label: String) async -> String? {
+        guard !Browser.shared.connected, Chrome.running, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.google.Chrome" else { return nil }
+        let before = lastWords
+        await Chrome.waitForLoad(timeout: 4, from: lastTitle)
+        guard let page = await pageWithoutHelper() else { return nil }
+        let what = label.isEmpty ? "Clicked." : "Clicked “\(label)”."
+        let news = Brain.pageChanged(from: before, to: lastWords) ? "The page changed. It shows now:" : before.isEmpty ? "The page shows now:" : "Nothing on the page changed, so that click may have missed. The page:"
+        return "\(what) \(news)\n\(page.0)\nIf that isn't everything the user asked for, do the next step now. If something is in the way (an offer, a pop-up), decline it and carry on."
+    }
+
+    // A few words differ between two readings of the same page (a clock, a carousel); more than that is a change.
+    nonisolated static func pageChanged(from before: Set<String>, to now: Set<String>) -> Bool {
+        guard !before.isEmpty, !now.isEmpty else { return false }
+        return Double(before.symmetricDifference(now).count) >= max(3, Double(before.union(now).count) * 0.12)
     }
 
     // Wilco goes to the spot on the page, when its browser is the app in front.
@@ -1003,17 +1109,22 @@ final class Brain {
             return err.map { ($0, true) } ?? ("Opened \(app.name).", false)
         case "open_url":
             onProgress("Opening page…")
-            let url = s("url")
+            if let named = s("url").range(of: "authuser=[^&#]+", options: .regularExpression).flatMap({ GoogleAccount.email(in: String(s("url")[$0]).removingPercentEncoding ?? "") }) { GoogleAccount.wanted = (named, Date()) }
+            let url = GoogleAccount.keep(s("url"), front: Browser.frontTab()?.url ?? "", wanted: GoogleAccount.wanted.flatMap { Date().timeIntervalSince($0.at) < 1800 ? $0.email : nil })
             if Chrome.helperOnly, Browser.shared.connected {
                 do { try await Browser.shared.open(url, newTab: input["new_tab"] as? Bool != false); return ("Opened." + (await pageNow()), false) } catch { return (error.localizedDescription, true) }
             }
             let script = input["new_tab"] as? Bool == false
                 ? "tell application \"Google Chrome\"\nif (count windows) = 0 then make new window\nset URL of active tab of front window to \"\(esc(url))\"\nactivate\nend tell"
                 : "tell application \"Google Chrome\"\nif (count windows) = 0 then make new window\ntell front window to make new tab with properties {URL:\"\(esc(url))\"}\nactivate\nend tell"
+            let leaving = Chrome.running ? Browser.frontTab()?.title ?? "" : ""
             let (_, err) = Chrome.run(script)
             if let err { return (err, true) }
-            await Chrome.waitForLoad()
-            return ("Opened and loaded." + (await pageNow()), false)
+            // Nothing left to do on it: the user can watch it load.
+            if finishing { return ("Opened.", false) }
+            await Chrome.waitForLoad(from: leaving)
+            let skill = Skills.matching(url).map { "\n\nSkill for this page, \($0.name):\n\($0.text)" } ?? ""
+            return ("Opened." + (await pageNow()) + skill, false)
         case "chrome_tabs":
             if Chrome.helperOnly, Browser.shared.connected {
                 let tabs = ((try? await Browser.shared.call("tabs"))?["tabs"] as? [[String: Any]]) ?? []
@@ -1036,7 +1147,7 @@ final class Brain {
         case "chrome_switch_tab":
             onProgress("Switching tab…")
             let r = Chrome.helperOnly && Browser.shared.connected ? await Browser.shared.show(s("query")) : Chrome.focus(s("query"))
-            return r.hasPrefix("Tab:") ? (r + (await pageNow()), false) : (r, true)
+            return r.hasPrefix("Tab:") ? (r + GoogleAccount.note(title: r, wanted: GoogleAccount.wanted?.email) + (await pageNow()), false) : (r, true)
         case "chrome_close_tab":
             let r = Chrome.closeActive()
             return (r, !r.hasPrefix("Closed"))
@@ -1044,13 +1155,16 @@ final class Brain {
             onProgress("Reading it…")
             guard Chrome.running || Browser.shared.connected else { return ("Chrome isn't open.", true) }
             if Browser.shared.connected {
-                do { return (formatSnapshot(try await Browser.shared.page("snapshot", ["focus": s("focus")])), false) }
-                catch { return await pageWithoutHelper() ?? (error.localizedDescription, true) }
+                do {
+                    let seen = formatSnapshot(try await Browser.shared.page("snapshot", ["focus": s("focus")]))
+                    return (seen + GoogleAccount.note(title: Browser.frontTab()?.title ?? "", wanted: GoogleAccount.wanted?.email), false)
+                }
+                catch { return await pageWithoutHelper(finding: s("focus")) ?? (error.localizedDescription, true) }
             }
             // Without the extension: the AppleScript route, which needs Chrome's JavaScript setting.
             let (text, err) = Chrome.run("tell application \"Google Chrome\" to execute active tab of front window javascript \"document.body.innerText.slice(0, 6000)\"")
             if let err {
-                if let page = await pageWithoutHelper() { return page }
+                if let page = await pageWithoutHelper(finding: s("focus")) { return page }
                 return (err.contains("JavaScript") ? "The Chrome helper isn't connected and Chrome's JavaScript setting is off (both are in Wingsuit's Permissions window). Take a screenshot to read the page instead." : err, true)
             }
             let (items, _) = Chrome.js(PAGE_ITEMS_JS)
@@ -1075,7 +1189,7 @@ final class Brain {
                 } catch { return (error.localizedDescription, true) }
             }
             let (label, err) = Chrome.js("(() => { const e = document.querySelector('[data-wingsuit-id=\"\(ref)\"]'); return e ? (e.innerText || e.getAttribute('aria-label') || e.value || '').trim().slice(0, 80) : '__missing__'; })()")
-            if let err { return (err, true) }
+            if let err { return await noHelper() ?? (err, true) }
             guard let label, label != "__missing__" else { return ("No item \(ref); call page_read again.", true) }
             if let q = payQuestion(label: label, url: "", summary: s("summary")) {
                 let (_, reason) = Policy.classify(label: label)
@@ -1089,7 +1203,7 @@ final class Brain {
             return ("Clicked “\(label)”.", false)
         case "page_type":
             guard let ref = input["ref"] as? Int else { return ("ref is required", true) }
-            guard Browser.shared.connected else { return ("The Chrome helper isn't connected: page_click the field, then use type_text.", true) }
+            guard Browser.shared.connected else { return await noHelper() ?? ("The Chrome helper isn't connected: click the field, then use type.", true) }
             do {
                 let d = try await Browser.shared.page("describe", ["ref": ref])
                 let label = d["label"] as? String ?? ""
@@ -1124,7 +1238,7 @@ final class Brain {
             } catch { return (error.localizedDescription, true) }
         case "page_select":
             guard let ref = input["ref"] as? Int else { return ("ref is required", true) }
-            guard Browser.shared.connected else { return ("The Chrome helper isn't connected: page_click the drop-down, then page_click the option.", true) }
+            guard Browser.shared.connected else { return await noHelper() ?? ("The Chrome helper isn't connected: click the drop-down, then click the option.", true) }
             do {
                 let r = try await Browser.shared.page("select", ["ref": ref, "value": s("value")])
                 return ("Selected “\(r["selected"] ?? "")”. The other numbers still apply.", false)
@@ -1280,6 +1394,17 @@ final class Brain {
             if input["present"] as? Bool == true { _ = Chrome.run("tell application \"Keynote\" to start document id \"\(id)\" from slide 1 of document id \"\(id)\"") }
             commandLog("slides: \(s("title")), \(slides.count + 1) slides")
             return ("OK: \(slides.count + 1) slides are open in Keynote.", false)
+        case "make_film":
+            switch s("action") {
+            case "read": return Film.last(s("name")).map { ($0, false) } ?? ("There's no film by that name here.", true)
+            case "status": return (Film.status, false)
+            case "stop": return (Film.stop() ? "Stopped. Nothing was saved." : "No film is being made.", false)
+            default:
+                guard let film = Film.parse(s("script")) else { return ("script isn't valid JSON.", true) }
+                let r = Film.start(film, name: s("name"))
+                if r.ok { commandLog("film: \(s("name"))"); onProgress("Making the film…") }
+                return (r.said, !r.ok)
+            }
         case "mail_draft":
             if Chrome.helperOnly { return ("Their email is in the browser tab. Press Reply there, type the reply into the page and save it as a draft.", true) }
             // Draft-first: the message opens in Mail with everything filled in; the user presses Send.
@@ -1342,7 +1467,7 @@ final class Brain {
             let html = "<div><b>\(htmlEsc(s("title")))</b></div><div>\(htmlEsc(s("body")).replacingOccurrences(of: "\n", with: "<br>"))</div>"
             let (id, err) = Chrome.run("tell application \"Notes\" to return id of (make new note with properties {name:\"\(esc(s("title")))\", body:\"\(esc(html))\"})")
             if let err { return (err, true) }
-            if let id { undo.append(("the note “\(s("title"))”", { _ = Chrome.run("tell application \"Notes\" to delete note id \"\(id)\"") })) }
+            if let id { undo.add("the note “\(s("title"))”") { _ = Chrome.run("tell application \"Notes\" to delete note id \"\(id)\""); return nil } }
             return ("Note added.", false)
         case "add_reminder":
             onProgress("Adding a reminder…")
@@ -1355,7 +1480,7 @@ final class Brain {
             }
             let (id, err) = Chrome.run("tell application \"Reminders\"\n\(setup)return id of (make new reminder with properties {\(props)})\nend tell")
             if let err { return (err, true) }
-            if let id { undo.append(("the reminder “\(s("title"))”", { _ = Chrome.run("tell application \"Reminders\" to delete (first reminder whose id is \"\(id)\")") })) }
+            if let id { undo.add("the reminder “\(s("title"))”") { _ = Chrome.run("tell application \"Reminders\" to delete (first reminder whose id is \"\(id)\")"); return nil } }
             return ("Reminder added.", false)
         case "folder_summary":
             onProgress("Taking a look…")
@@ -1385,7 +1510,7 @@ final class Brain {
                     try? await Task.sleep(nanoseconds: UInt64(min(90, 1800 / changes.count)) * 1_000_000)
                 }
                 let all = done
-                undo.append(("the changes to \(all.count) files", { Files.revert(all, in: folder, made: made) }))
+                undo.add("the changes to \(all.count) files") { Files.revert(all, in: folder, made: made); return nil }
                 commandLog("files: \(all.count) renamed or moved in \(folder)")
                 return ("Done: \(all.count) files.", false)
             } catch { return ((error as? Files.Trouble)?.text ?? error.localizedDescription, true) }
@@ -1408,7 +1533,7 @@ final class Brain {
             let text = s("text")
             let joined = old.isEmpty || old.hasSuffix("\n") ? old + text + "\n" : old + "\n" + text + "\n"
             do { try joined.write(toFile: path, atomically: true, encoding: .utf8) } catch { return (error.localizedDescription, true) }
-            undo.append(("the change to \((path as NSString).lastPathComponent)", { try? old.write(toFile: path, atomically: true, encoding: .utf8) }))
+            undo.add("the change to \((path as NSString).lastPathComponent)") { do { try old.write(toFile: path, atomically: true, encoding: .utf8); return nil } catch { return error.localizedDescription } }
             return ("Added.", false)
         case "type_text":
             if let refusal = await takeoverGate(NSWorkspace.shared.frontmostApplication, because: "typing there needs the keyboard") { return (refusal, true) }
@@ -1431,6 +1556,141 @@ final class Brain {
             }
             commandLog("typed into \(field.description)\(enter ? " + enter" : "")")
             return ("Typed into \(field.description)\(enter ? " and pressed Enter" : ""). Check this is the field you intended.", false)
+        case "page_copy":
+            guard let tab = Browser.frontTab(), tab.url.hasPrefix("http"),
+                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return ("There's no web page in Chrome's front tab. Open it or switch to its tab first.", true) }
+            if let refusal = await takeoverGate(app, because: "copying needs the keyboard") { return (refusal, true) }
+            if let refusal = await tierGate(app, .full, "typing and keyboard shortcuts") { return (refusal, true) }
+            if !app.isActive { app.activate(); try? await Task.sleep(nanoseconds: 600_000_000) }
+            guard await InputGuard.waitForTypingPause() else { return ("The user is typing right now. Wait and try again.", true) }
+            onProgress("Copying the text…")
+            do {
+                let page = try await PageText.front()
+                let lines = (input["lines"] as? Int) ?? Int(s("lines")) ?? 0
+                switch page.choose(section: s("section"), start: s("start"), end: s("end"), lines: lines) {
+                case .lost(let why):
+                    return ("\(why) Nothing was copied. The page's headings are: \(page.headings.prefix(120).joined(separator: "; ")). If one of them is what they meant, call this again with it; ask only if none is close.", true)
+                case .found(let part):
+                    let first = part[0].plain.prefix(70), last = part[part.count - 1].plain.suffix(70)
+                    let size = "\(part.reduce(0) { $0 + $1.plain.split(separator: " ").count }) words, from “\(first)” to “\(last)”"
+                    commandLog("page copy: \(part.count) parts of \(tab.title.prefix(60)) to \(s("to"))")
+                    if s("to") == "new_doc" {
+                        let title = s("title").isEmpty ? tab.title.components(separatedBy: " - ").first ?? "Copied page" : s("title")
+                        onProgress("Pasting into a new document…")
+                        let done = try await Docs.create(title, PageText.markdown(part) + "\n\nSource: [\(tab.url)](\(tab.url.replacingOccurrences(of: ")", with: "%29")))")
+                        return ("\(done) It's a new Google Doc called “\(title)”, in front now: \(size).", false)
+                    }
+                    let board = NSPasteboard.general
+                    board.clearContents()
+                    let item = NSPasteboardItem()
+                    item.setString(Docs.html(PageText.markdown(part)), forType: .html)
+                    item.setString(PageText.plain(part), forType: .string)
+                    board.writeObjects([item])
+                    return ("Copied to the clipboard: \(size).", false)
+                }
+            } catch let p as Sheets.Problem { return (p.text, true) } catch { return (error.localizedDescription, true) }
+        case "doc":
+            guard let tab = Browser.frontTab(), Docs.isDoc(tab.url),
+                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return ("There's no Google Doc in Chrome's front tab. Open it or switch to its tab first.", true) }
+            if let refusal = await takeoverGate(app, because: "the document needs the keyboard") { return (refusal, true) }
+            if let refusal = await tierGate(app, .full, "typing and keyboard shortcuts") { return (refusal, true) }
+            if !app.isActive { app.activate(); try? await Task.sleep(nanoseconds: 600_000_000) }
+            guard await InputGuard.waitForTypingPause() else { return ("The user is typing right now. Wait and try again.", true) }
+            do {
+                switch s("action") {
+                case "read":
+                    onProgress("Reading the document…")
+                    return (redactSecrets(try await Docs.read()), false)
+                case "write":
+                    guard !s("text").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return ("write needs text.", true) }
+                    let place = ["start", "all"].contains(s("place")) ? s("place") : "end"
+                    if place == "all", try await Docs.read() != "The document is empty." {
+                        let (ok, said) = await gate(.consequential, .delete, "Replace everything in “\(tab.title.replacingOccurrences(of: " - Google Docs", with: ""))”?")
+                        guard ok else { return (declined(said), false) }
+                    }
+                    onProgress("Writing…")
+                    commandLog("doc write at \(place): \(s("text").count) characters")
+                    let out = try await Docs.write(s("text"), at: place)
+                    undo.add("the writing in “\(tab.title.replacingOccurrences(of: " - Google Docs", with: ""))”", Docs.takeBack(url: tab.url))
+                    return (out, false)
+                case "replace":
+                    guard !s("find").isEmpty else { return ("replace needs find.", true) }
+                    onProgress("Changing the wording…")
+                    commandLog("doc replace: \(s("find").count) characters")
+                    let out = try await Docs.replace(s("find"), with: s("text"))
+                    undo.add("the new wording in “\(tab.title.replacingOccurrences(of: " - Google Docs", with: ""))”", Docs.takeBack(url: tab.url))
+                    return (out, false)
+                case "menu":
+                    let command = s("command")
+                    guard !command.isEmpty else { return ("menu needs a command.", true) }
+                    let (effect, reason) = Policy.classify(label: command)
+                    if effect == .consequential || command.range(of: "\\b(share|publish|email|delete|remove|clear|bin|trash|script|extension|add-on)", options: [.regularExpression, .caseInsensitive]) != nil {
+                        let (ok, said) = await gate(.consequential, reason == .none ? .other : reason, "\(command) in this document?")
+                        guard ok else { return (declined(said), false) }
+                    }
+                    onProgress("\(command)…")
+                    commandLog("doc menu: \(command)")
+                    return (try await Docs.menu(command), false)
+                default: return ("Unknown doc action.", true)
+                }
+            } catch let p as Sheets.Problem { return (p.text, true) } catch { return (error.localizedDescription, true) }
+        case "sheet":
+            guard let tab = Browser.frontTab(), Sheets.isSheet(tab.url),
+                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return ("There's no Google Sheet in Chrome's front tab. Open it or switch to its tab first.", true) }
+            var range = ""
+            if !s("range").isEmpty {
+                guard let r = Sheets.tidy(s("range")) else { return ("“\(s("range"))” isn't a range. Use B3, B3:E6, 18:18 or C:C.", true) }
+                range = r
+            }
+            if let refusal = await takeoverGate(app, because: "the sheet needs the keyboard") { return (refusal, true) }
+            if let refusal = await tierGate(app, .full, "typing and keyboard shortcuts") { return (refusal, true) }
+            if !app.isActive { app.activate(); try? await Task.sleep(nanoseconds: 600_000_000) }
+            guard await InputGuard.waitForTypingPause() else { return ("The user is typing right now. Wait and try again.", true) }
+            do {
+                switch s("action") {
+                case "read":
+                    onProgress("Reading the sheet…")
+                    return (redactSecrets(try await Sheets.read(range, formulas: input["formulas"] as? Bool == true)), false)
+                case "write":
+                    let rows = (input["rows"] as? [[Any]] ?? []).map { $0.map { "\($0)" } }
+                    guard !rows.isEmpty, !range.isEmpty else { return ("write needs a range (the first cell) and rows.", true) }
+                    onProgress("Filling in \(range)…")
+                    commandLog("sheet write at \(range): \(rows.count) rows")
+                    let before = try await Sheets.everythingNow()
+                    let out = try await Sheets.write(range, rows)
+                    undo.add("what went in at \(range)", Sheets.takeBack(url: tab.url, to: before))
+                    return (out, false)
+                case "insert":
+                    let rows = (input["rows"] as? [[Any]] ?? []).map { $0.map { "\($0)" } }
+                    guard !rows.isEmpty, range.first?.isLetter == true, range.contains(where: \.isNumber) else { return ("insert needs a range (a cell in the row to add under) and rows.", true) }
+                    onProgress("Adding a row…")
+                    commandLog("sheet insert under \(range): \(rows.count) rows")
+                    let before = try await Sheets.everythingNow()
+                    let out = try await Sheets.insert(under: range, rows)
+                    undo.add("the new rows", Sheets.takeBack(url: tab.url, to: before))
+                    return (out, false)
+                case "format":
+                    guard !range.isEmpty, !s("format").isEmpty else { return ("format needs a range and a format.", true) }
+                    onProgress("Formatting \(range)…")
+                    commandLog("sheet format \(range) \(s("format"))")
+                    let before = try await Sheets.everythingNow()
+                    let out = try await Sheets.format(range, s("format"))
+                    undo.add("the formatting of \(range)", Sheets.takeBack(url: tab.url, to: before))
+                    return (out, false)
+                case "menu":
+                    let command = s("command")
+                    guard !command.isEmpty else { return ("menu needs a command.", true) }
+                    let (effect, reason) = Policy.classify(label: command)
+                    if effect == .consequential || command.range(of: "\\b(share|publish|email|delete|remove|clear|protect|script|extension|add-on)", options: [.regularExpression, .caseInsensitive]) != nil {
+                        let (ok, said) = await gate(.consequential, reason == .none ? .other : reason, "\(command)\(range.isEmpty ? "" : " on \(range)") in this sheet?")
+                        guard ok else { return (declined(said), false) }
+                    }
+                    onProgress("\(command)…")
+                    commandLog("sheet menu: \(command) \(range)")
+                    return (try await Sheets.menu(command, on: range), false)
+                default: return ("Unknown sheet action.", true)
+                }
+            } catch let p as Sheets.Problem { return (p.text, true) } catch { return (error.localizedDescription, true) }
         case "press_keys":
             if let refusal = await takeoverGate(NSWorkspace.shared.frontmostApplication, because: "pressing keys there needs the keyboard") { return (refusal, true) }
             let keys = s("keys").lowercased().replacingOccurrences(of: " ", with: "")
@@ -1641,10 +1901,33 @@ final class Brain {
                     }
                 }
             }
+        case "show_me":
+            guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier != Bundle.main.bundleIdentifier else { return ("There's no app in front to point at.", true) }
+            if let refusal = await appGate(app) { return (refusal, true) }
+            onProgress(s("say"))
+            guard let spot = await Guide.find(s("what"), in: app) else {
+                return ("“\(s("what"))” isn't visible in \(app.localizedName ?? "the app") right now. Look (page_read, app_items or a screenshot), then point at something that is there, or at what opens it.", true)
+            }
+            onGuide(s("say"))
+            commandLog("pointing at “\(s("what"))” in \(app.localizedName ?? "?")")
+            switch await Guide.point(at: spot, label: s("say"), wait: 45) {
+            case .pressed:
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                return ("They pressed it. Point at the next step, or if that was the last one, say so in a few words.", false)
+            case .waited: return ("They haven't pressed it yet. Ask, briefly, whether they can see it.", false)
+            case .stopped: return ("They moved on.", false)
+            }
         case "undo_last":
-            guard let (what, action) = undo.popLast() else { return ("Nothing to undo.", true) }
-            action()
-            return ("Undid \(what).", false)
+            let all = s("what") != "last_step"
+            let batch = undo.take(all: all)
+            guard !batch.isEmpty else { return ("Nothing to undo: Wingsuit hasn't changed anything it can take back. For something in another app, cmd+z there may do it.", true) }
+            onProgress("Putting it back…")
+            var done: [String] = [], stuck: [String] = []
+            for u in batch {
+                if let why = await u.action() { stuck.append("\(u.what): \(why)") } else { done.append(u.what) }
+            }
+            commandLog("undo: \(done.joined(separator: ", "))\(stuck.isEmpty ? "" : "; not \(stuck.joined(separator: ", "))")")
+            return ((done.isEmpty ? "" : "Undid \(done.joined(separator: ", ")). ") + (stuck.isEmpty ? "" : "Couldn't undo \(stuck.joined(separator: "; "))."), !stuck.isEmpty && done.isEmpty)
         case "import_memory":
             let text = s("text")
             guard text.count > 20 else { return ("Nothing to import: paste the other assistant's answer about the user.", true) }
@@ -1667,13 +1950,24 @@ final class Brain {
                 onMode("none")
                 return ("Stopped watching; nothing was kept.", false)
             case "list":
-                let names = Teach.list()
+                let names = Skills.all().map { $0.name + ($0.mine ? " (the user's own)" : "") }
                 return (names.isEmpty ? "No taught skills yet." : names.joined(separator: "\n"), false)
             case "read":
-                guard let text = Teach.read(s("name")) else { return ("No skill called “\(s("name"))”. Known: \(Teach.list().joined(separator: ", "))", true) }
+                guard let skill = Skills.find(s("name")) else { return ("No skill called “\(s("name"))”. Known: \(Skills.all().map(\.name).joined(separator: ", "))", true) }
+                if Skills.needsOK(skill) {
+                    let (ok, said) = await approved("“\(skill.name)” is a skill you added that can run code on this Mac. Use it?")
+                    guard ok else { return (declined(said), false) }
+                    Skills.allow(skill)
+                }
+                guard let text = Skills.read(skill, file: s("file")) else { return ("“\(skill.name)” has no file “\(s("file"))”. It has: \(skill.files.joined(separator: ", "))", true) }
                 return (text, false)
+            case "save":
+                guard !s("name").isEmpty, !s("steps").isEmpty else { return ("teach save needs a name and the steps.", true) }
+                let (ok, said) = await approved("Save “\(s("name"))” as a skill I can use from now on?")
+                guard ok else { return (declined(said), false) }
+                return (Skills.save(s("name"), when: s("when"), redactSecrets(s("steps"))), false)
             case "forget":
-                return Teach.forget(s("name")) ? ("Forgot “\(s("name"))”.", false) : ("No skill called “\(s("name"))”.", true)
+                return Skills.forget(s("name")) ? ("Forgot “\(s("name"))”. It's in the Bin if they want it back.", false) : ("No skill called “\(s("name"))”.", true)
             default:
                 return ("Unknown teach action.", true)
             }
@@ -1932,6 +2226,9 @@ func shellRisk(_ cmd: String) -> Risk {
         "\\bdefaults\\s+(write|delete)\\b",
         "\\bcurl\\b.*\\s(-X\\s*(POST|PUT|DELETE|PATCH)|-d|--data|-F|--form|-T)",
         "\\bosascript\\b",
+        // A script file can do anything, whatever its name says; so can anything that came with a skill.
+        "\\b(python[0-9.]*|node|ruby|perl|bash|zsh|sh|npx|uvx?|deno|bun)\\s+(run\\s+)?[^|;&]*\\.(py|m?js|ts|rb|pl|sh)\\b",
+        "Wingsuit/skills/",
         "\\bsed\\s+-i|\\bperl\\s+-[a-z]*i",
     ]
     return risky.contains { has(cmd, $0) } ? .confirm : .safe

@@ -102,13 +102,66 @@ final class Vision {
                 r.recognitionLevel = .accurate
                 r.usesLanguageCorrection = false
                 try? VNImageRequestHandler(cgImage: image).perform([r])
-                c.resume(returning: (r.results ?? []).compactMap { o in o.topCandidates(1).first.map { ($0.string, o.boundingBox) } })
+                let gray = Gray(image)
+                c.resume(returning: (r.results ?? []).flatMap { o -> [(String, CGRect)] in
+                    guard let t = o.topCandidates(1).first else { return [] }
+                    return gray.map { Vision.pieces(t.string, o.boundingBox, in: $0) } ?? [(t.string, o.boundingBox)]
+                })
             }
         }
         return found.map { text, b in
             let box = CGRect(x: area.minX + b.minX * area.width, y: area.minY + (1 - b.maxY) * area.height, width: b.width * area.width, height: b.height * area.height)
             return (text, CGPoint(x: box.midX, y: box.midY), box)
         }
+    }
+    // The picture in greys, for measuring the space between words.
+    struct Gray {
+        let width: Int, height: Int
+        var pixels: [UInt8]
+        init(width: Int, height: Int, pixels: [UInt8]) { self.width = width; self.height = height; self.pixels = pixels }
+        init?(_ image: CGImage) {
+            width = image.width; height = image.height
+            pixels = [UInt8](repeating: 0, count: width * height)
+            let (w, h) = (width, height)
+            let ok = pixels.withUnsafeMutableBytes { p -> Bool in
+                guard let c = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard ok else { return nil }
+        }
+    }
+
+    // A row of menus or tabs is read as one line, and its middle is none of them: a click on "Insert"
+    // would land somewhere in "File Edit View Insert". Where the space between words is much wider
+    // than a space, they're separate things, each with its own place. `box` has y going up, 0 to 1.
+    nonisolated static func pieces(_ line: String, _ box: CGRect, in g: Gray) -> [(String, CGRect)] {
+        let words = line.split(separator: " ").map(String.init)
+        let x0 = max(0, Int(box.minX * CGFloat(g.width))), x1 = min(g.width, Int(box.maxX * CGFloat(g.width)))
+        let y0 = max(0, Int((1 - box.maxY) * CGFloat(g.height))), y1 = min(g.height, Int((1 - box.minY) * CGFloat(g.height)))
+        let h = y1 - y0
+        guard words.count > 1, h > 6, x1 - x0 > h * 3 else { return [(line, box)] }
+        var count = [Int](repeating: 0, count: 16)
+        for y in stride(from: y0, to: y1, by: 2) { for x in stride(from: x0, to: x1, by: 2) { count[Int(g.pixels[y * g.width + x]) / 16] += 1 } }
+        let back = count.indices.max { count[$0] < count[$1] }! * 16 + 8
+        // Runs of columns with something drawn in them, joined up over anything narrower than a wide gap.
+        var runs: [(Int, Int)] = []
+        for x in x0..<x1 where (y0..<y1).contains(where: { abs(Int(g.pixels[$0 * g.width + x]) - back) > 48 }) {
+            if let last = runs.last, x - last.1 < h * 8 / 10 { runs[runs.count - 1].1 = x + 1 } else { runs.append((x, x + 1)) }
+        }
+        guard runs.count > 1, runs.count <= words.count else { return [(line, box)] }
+        // Each run takes the words that best fill it, in order.
+        let ink = runs.map { CGFloat($0.1 - $0.0) }, letters = words.map { CGFloat($0.count) + 0.5 }
+        let scale = ink.reduce(0, +) / letters.reduce(0, +)
+        var out: [(String, CGRect)] = [], n = 0
+        for (i, r) in runs.enumerated() {
+            var take = 1, got = letters[n] * scale
+            let spare = words.count - n - (runs.count - i - 1)
+            while take < spare, i == runs.count - 1 || abs(got + letters[n + take] * scale - ink[i]) < abs(got - ink[i]) { got += letters[n + take] * scale; take += 1 }
+            out.append((words[n..<n + take].joined(separator: " "), CGRect(x: CGFloat(r.0) / CGFloat(g.width), y: box.minY, width: ink[i] / CGFloat(g.width), height: box.height)))
+            n += take
+        }
+        return out
     }
     private static let reading: OperationQueue = { let q = OperationQueue(); q.maxConcurrentOperationCount = 1; return q }()
 
@@ -124,11 +177,40 @@ final class Vision {
         return try await words(in: r)
     }
 
+    // The middle of an app's front window, for scrolling it.
+    func middle(of app: NSRunningApplication) -> CGPoint {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let f = list.filter { $0[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int ?? 1) == 0 }
+            .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }.first { $0.width > 300 && $0.height > 200 }
+        return f.map { CGPoint(x: $0.midX - origin.x, y: $0.midY - origin.y) } ?? pointer
+    }
+
     // The word or label under a point, allowing for the button around it.
     func word(at p: CGPoint) async -> String? {
         let near = CGRect(x: max(0, p.x - 220), y: max(0, p.y - 40), width: 440, height: 80)
         let hits = (try? await words(in: near)) ?? []
         return hits.filter { $0.box.insetBy(dx: -24, dy: -12).contains(p) }.min { hypot($0.at.x - p.x, $0.at.y - p.y) < hypot($1.at.x - p.x, $1.at.y - p.y) }?.text
+    }
+
+    // Where the pointer is now, in the same coordinates the model uses.
+    var pointer: CGPoint { CGPoint(x: cursor.x - origin.x, y: cursor.y - origin.y) }
+
+    // Models sometimes write a coordinate as text ("[898, 837]"). As numbers it can be checked; a press
+    // with no place given is one where the pointer is; anything else is nil, for "don't".
+    nonisolated static func placed(_ member: String, _ input: [String: Any], pointer: CGPoint) -> [String: Any]? {
+        var input = input
+        for key in ["coordinate", "start_coordinate"] {
+            guard let v = input[key], !(v is NSNull) else { input[key] = nil; continue }
+            let list: [Double]
+            if let a = v as? [Any] { list = a.compactMap { ($0 as? NSNumber)?.doubleValue ?? ($0 as? String).flatMap(Double.init) }; guard list.count == a.count else { return nil } }
+            else if let s = v as? String { list = s.components(separatedBy: CharacterSet(charactersIn: "[](), ")).filter { !$0.isEmpty }.compactMap(Double.init) }
+            else if let d = v as? [String: Any], let x = d["x"] as? NSNumber, let y = d["y"] as? NSNumber { list = [x.doubleValue, y.doubleValue] }
+            else { return nil }
+            guard list.count == 2, list.allSatisfy(\.isFinite) else { return nil }
+            input[key] = list.map { NSNumber(value: $0) }
+        }
+        if member.hasSuffix("_click"), input["coordinate"] == nil { input["coordinate"] = [NSNumber(value: pointer.x), NSNumber(value: pointer.y)] }
+        return input
     }
 
     private func point(_ v: Any?) -> CGPoint? {
@@ -165,13 +247,42 @@ final class Vision {
         return ""
     }
 
-    private func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1, flags f: CGEventFlags = []) {
+    private func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1, flags f: CGEventFlags = [], ahead: CGPoint? = nil) {
         guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return }
         e.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
         e.flags = f
         e.post(tap: .cghidEventTap)
         Hand.noteOwnMouse()
+        WingCursor.real.sent(type, at: ahead ?? p)
     }
+
+    // The pointer flies to where it's going rather than jumping, so the user can follow it. False when
+    // they grabbed the mouse on the way: it's theirs, and nothing is pressed.
+    private func glide(to end: CGPoint) async -> Bool {
+        let start = cursor
+        let far = hypot(end.x - start.x, end.y - start.y)
+        if WingCursor.on, far > 60, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let steps = Vision.flight(far)
+            var last = start
+            for i in 1..<steps {
+                let now = cursor
+                if i > 2, hypot(now.x - last.x, now.y - last.y) > 24 { return false }
+                func at(_ step: Double) -> CGPoint {
+                    let t = min(1, step / Double(steps)), e = t * t * (3 - 2 * t)
+                    return CGPoint(x: start.x + (end.x - start.x) * e, y: start.y + (end.y - start.y) * e)
+                }
+                last = at(Double(i))
+                // A window reaches the screen later than the arrow does, so the wings are sent on ahead.
+                mouse(.mouseMoved, last, ahead: at(Double(i) + Vision.lead))
+                try? await Task.sleep(nanoseconds: 12_000_000)
+            }
+        }
+        mouse(.mouseMoved, end)
+        return true
+    }
+    private static let lead = 0.75
+    // Long enough to see it fly: a seventh of a second for a short hop, under half across the screen.
+    nonisolated static func flight(_ distance: CGFloat) -> Int { min(32, max(11, Int(distance / 30))) }
 
     private var cursor: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
@@ -232,7 +343,7 @@ final class Vision {
                 if let why = await Hand.click(at, pid: pid, count: clicks, right: button == .right) { return ("Not clicked: \(why). Wait a moment and try again.", nil, true) }
                 return ("OK (with Wingsuit's own pointer: the user's cursor and front app were put back)", nil, false)
             }
-            mouse(.mouseMoved, at)
+            guard await glide(to: at) else { return ("Not clicked: the user took the mouse. Stop here, and ask whether to carry on.", nil, true) }
             for n in 1...clicks {
                 mouse(down, at, button, clicks: n, flags: f)
                 mouse(up, at, button, clicks: n, flags: f)

@@ -107,6 +107,7 @@ enum Hand {
     private static var hide: DispatchWorkItem?
 
     static func show(at p: CGPoint) {
+        if WingCursor.on { return WingCursor.own.land(at: p) }
         guard let primary = NSScreen.screens.first else { return }
         let size = NSSize(width: 72, height: 48)
         if panel == nil {

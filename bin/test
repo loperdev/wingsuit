@@ -4,4 +4,5 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p build
 swiftc -suppress-warnings -D CHECKS -target arm64-apple-macos26.0 -swift-version 5 Sources/*.swift tests/*.swift -o build/wingsuit-checks -framework AppKit -framework Speech -framework AVFoundation -framework ApplicationServices -framework WebKit -framework Carbon -framework ScreenCaptureKit -framework Network -framework EventKit -framework FoundationModels
+python3 voice/tests/test_follow.py
 exec build/wingsuit-checks
